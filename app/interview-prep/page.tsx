@@ -423,6 +423,102 @@ function SourceBadge({ question }: { question: InterviewQuestion }) {
   );
 }
 
+// ── Generation overlay ────────────────────────────────────────────────────────
+const GENERATED_TARGET = 20;
+// "Stop here" unlocks once this many questions have arrived.
+const MIN_QUESTIONS_TO_STOP = 5;
+const STATUS_ROTATE_MS = 2800;
+
+const WARMUP_LINE = "Plumbing through your resources…";
+const STATUS_LINES = [
+  "Calling the job gods…",
+  "Reading your repos like a nosy interviewer…",
+  "Rehearsing the awkward silence after “any questions for us?”…",
+  "Asking a hiring manager what they really mean…",
+  "Sharpening the STAR stories…",
+  "Bribing the case-interview oracle…",
+  "Cross-examining your skills list…",
+  "Finding the question you hoped they’d skip…",
+  "Checking what your target role actually does all day…",
+  "Polishing the answer frameworks…",
+];
+
+/**
+ * Floating status card shown while questions generate. It sits at the bottom of
+ * the viewport so the questions streaming in above stay readable and usable.
+ */
+function GenerationOverlay({
+  count,
+  stopping,
+  onStop,
+}: {
+  count: number;
+  stopping: boolean;
+  onStop: () => void;
+}) {
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), STATUS_ROTATE_MS);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const generated = Math.min(count, GENERATED_TARGET);
+  const line = stopping
+    ? "Wrapping up with what you have…"
+    : count === 0
+      ? WARMUP_LINE
+      : STATUS_LINES[tick % STATUS_LINES.length];
+  const canStop = !stopping && count >= MIN_QUESTIONS_TO_STOP;
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-5">
+      <div
+        role="status"
+        className="pointer-events-auto w-full max-w-xl border border-border-strong bg-surface p-4 shadow-lg animate-fade-up"
+      >
+        <div className="flex items-center gap-3">
+          <span className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" />
+          <p
+            key={line}
+            className="min-w-0 flex-1 font-display text-[1.0625rem] italic leading-snug text-ink animate-fade-up"
+          >
+            {line}
+          </p>
+          <span className="shrink-0 font-mono text-xs text-ink-muted">
+            {generated} / {GENERATED_TARGET}
+          </span>
+        </div>
+
+        <div className="mt-3 h-1 overflow-hidden bg-surface-muted">
+          <div
+            className="h-full bg-primary transition-all duration-500 ease-out"
+            style={{ width: `${(generated / GENERATED_TARGET) * 100}%` }}
+          />
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-ink-muted">
+            {stopping
+              ? "Adding questions from your other sources."
+              : canStop
+                ? "Enough to practise with? You can stop here."
+                : `You can stop once ${MIN_QUESTIONS_TO_STOP} questions are in.`}
+          </p>
+          <button
+            type="button"
+            onClick={onStop}
+            disabled={!canStop}
+            className="shrink-0 border border-border-strong px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border-strong disabled:hover:text-ink"
+          >
+            {canStop ? `Stop at ${count} questions` : "Stop early"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Skeleton card ─────────────────────────────────────────────────────────────
 function QuestionSkeleton() {
   return (
@@ -1071,6 +1167,9 @@ export default function InterviewPrepPage() {
   const [showExport, setShowExport] = useState(false);
   const [exporting, setExporting] = useState(false);
   const fullAbortRef = useRef<AbortController | null>(null);
+  // Early stop: set while a generation is running, cleared when it ends.
+  const stopEarlyRef = useRef<(() => void) | null>(null);
+  const [stopping, setStopping] = useState(false);
 
   // ── Content sources ───────────────────────────────────────────────────────
   const [activeSources, setActiveSources] = useState<Set<SourceId>>(
@@ -1098,6 +1197,8 @@ export default function InterviewPrepPage() {
     fullAbortRef.current?.abort();
     const ctl = new AbortController();
     fullAbortRef.current = ctl;
+    stopEarlyRef.current = null;
+    setStopping(false);
 
     const repos = readSavedRepos();
     setSavedRepos(repos);
@@ -1135,38 +1236,40 @@ export default function InterviewPrepPage() {
 
     setLoadState({ status: "loading" });
 
+    const payload = {
+      profile: {
+        programme: p.user.programme ?? "",
+        programme_year: p.user.programme_year,
+        current_role: p.user.current_role ?? "",
+        target_role: p.user.target_role,
+        target_industry: p.user.target_industry ?? "",
+        current_industry: p.user.current_industry ?? "",
+        interview_stage: p.user.interview_stage ?? "pre",
+        years_experience: p.user.years_experience ?? 0,
+        skills_self_reported: p.user.skills_self_reported,
+        target_companies: p.user.target_companies,
+        focus_areas: p.user.focus_areas,
+      },
+      savedRepos: repos,
+      sources: [...srcs],
+      tihContent: tihActive ? tih!.content : [],
+      contactQuestions: srcs.has("contacts")
+        ? contacts.flatMap((c) =>
+            c.likely_questions.map((q) => ({
+              ...q,
+              contact_name: c.person.name,
+            })),
+          )
+        : [],
+    };
+
     let res: Response;
     try {
       res = await fetch("/api/interview/questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: ctl.signal,
-        body: JSON.stringify({
-          profile: {
-            programme: p.user.programme ?? "",
-            programme_year: p.user.programme_year,
-            current_role: p.user.current_role ?? "",
-            target_role: p.user.target_role,
-            target_industry: p.user.target_industry ?? "",
-            current_industry: p.user.current_industry ?? "",
-            interview_stage: p.user.interview_stage ?? "pre",
-            years_experience: p.user.years_experience ?? 0,
-            skills_self_reported: p.user.skills_self_reported,
-            target_companies: p.user.target_companies,
-            focus_areas: p.user.focus_areas,
-          },
-          savedRepos: repos,
-          sources: [...srcs],
-          tihContent: tihActive ? tih!.content : [],
-          contactQuestions: srcs.has("contacts")
-            ? contacts.flatMap((c) =>
-                c.likely_questions.map((q) => ({
-                  ...q,
-                  contact_name: c.person.name,
-                })),
-              )
-            : [],
-        }),
+        body: JSON.stringify(payload),
       });
     } catch (err) {
       if (ctl.signal.aborted) return;
@@ -1184,14 +1287,69 @@ export default function InterviewPrepPage() {
       return;
     }
 
+    // Which repos were used as context (read up front so an early stop has it too)
+    const csHeader = res.headers.get("X-Context-Sources");
+    setContextSources(csHeader ? (JSON.parse(csHeader) as string[]) : []);
+
+    let latest: InterviewQuestion[] = [];
+
+    // Early stop: keep the questions that have arrived, cancel the rest of the
+    // generation, then fetch the sourced questions (banks, handbook, contacts),
+    // which the full run would only have appended at the very end.
+    stopEarlyRef.current = () => {
+      if (ctl.signal.aborted || latest.length === 0) return;
+      stopEarlyRef.current = null;
+      const kept = latest;
+      ctl.abort();
+      const tail = new AbortController();
+      fullAbortRef.current = tail;
+      setStopping(true);
+      setLoadState({ status: "streaming", questions: kept });
+
+      void (async () => {
+        let merged = kept;
+        try {
+          const r = await fetch("/api/interview/questions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: tail.signal,
+            body: JSON.stringify({
+              ...payload,
+              sourcedOnly: true,
+              existingQuestions: kept.map((q) => q.question),
+            }),
+          });
+          if (r.ok) {
+            const data = (await r.json()) as { questions?: Record<string, unknown>[] };
+            const sourced = (data.questions ?? [])
+              .filter((q) => typeof q.question === "string" && q.question.trim())
+              .map((q, i) => normalizeQuestion(q, kept.length + i));
+            merged = [...kept, ...sourced];
+          }
+        } catch {
+          // Keep the generated questions even if the sourced ones could not be added.
+        }
+        if (tail.signal.aborted) return;
+        // Cached like a full run, so a reload keeps the shorter set; Regenerate
+        // produces the full one.
+        if (updatedAt && pid) writeQuestionsCache(pid, updatedAt, repoSig, srcSig, merged);
+        setStopping(false);
+        setLoadState({ status: "done", questions: merged });
+      })();
+    };
+
     try {
       const questions = await streamQuestions(
         res,
         ctl.signal,
-        (partial) => setLoadState({ status: "streaming", questions: partial }),
+        (partial) => {
+          latest = partial;
+          setLoadState({ status: "streaming", questions: partial });
+        },
       );
 
       if (ctl.signal.aborted) return;
+      stopEarlyRef.current = null;
 
       if (questions.length === 0) {
         setLoadState({ status: "error", message: "No questions returned." });
@@ -1200,13 +1358,10 @@ export default function InterviewPrepPage() {
 
       if (updatedAt && pid) writeQuestionsCache(pid, updatedAt, repoSig, srcSig, questions);
 
-      // Read which repos were used as context from the response header
-      const csHeader = res.headers.get("X-Context-Sources");
-      setContextSources(csHeader ? (JSON.parse(csHeader) as string[]) : []);
-
       setLoadState({ status: "done", questions });
     } catch (err) {
       if (ctl.signal.aborted) return;
+      stopEarlyRef.current = null;
       setLoadState({ status: "error", message: String(err) });
     }
   }, []);
@@ -1393,7 +1548,7 @@ export default function InterviewPrepPage() {
     Culture: fullQuestions.filter((q) => q.category === "Culture").length,
   };
 
-  const totalTarget = 20;
+  const totalTarget = GENERATED_TARGET;
   const practisedCount = practised.size;
 
   // ── Per-source question contribution (for the Content Sources panel) ───────
@@ -1973,6 +2128,18 @@ export default function InterviewPrepPage() {
                   </section>
                 </div>
               </div>
+            )}
+
+            {(isLoading || isStreaming) && (
+              <>
+                {/* Keeps the last card clear of the floating status card */}
+                <div className="h-36" aria-hidden />
+                <GenerationOverlay
+                  count={fullQuestions.length}
+                  stopping={stopping}
+                  onStop={() => stopEarlyRef.current?.()}
+                />
+              </>
             )}
           </>
         )}

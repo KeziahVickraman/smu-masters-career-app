@@ -20,7 +20,9 @@ import {
 import { useProfiles } from "@/contexts/profile-context";
 import { generateId } from "@/lib/profiles";
 import {
+  BRIEF_SECTIONS,
   deleteContact,
+  MAX_BRIEF_SEARCHES,
   readContacts,
   RELATIONSHIPS,
   upsertContact,
@@ -29,7 +31,11 @@ import {
   type Relationship,
 } from "@/lib/contacts";
 import type { ContactSearchResponse } from "@/app/api/contacts/search/route";
-import type { ContactBriefBody } from "@/app/api/contacts/brief/route";
+import type {
+  BriefStreamLine,
+  ContactBriefBody,
+} from "@/app/api/contacts/brief/route";
+import type { WebRunEvent } from "@/lib/claude-web";
 
 const MAX_PASTE_CHARS = 12000;
 
@@ -66,6 +72,140 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status}).`);
   return data;
+}
+
+/**
+ * Request a brief. The route streams JSON lines: progress while the research
+ * runs, then the brief or an error.
+ */
+async function requestBrief(
+  body: unknown,
+  onProgress: (event: WebRunEvent) => void,
+): Promise<ContactBriefBody> {
+  const res = await fetch("/api/contacts/brief", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok || !res.body) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Request failed (${res.status}).`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let brief: ContactBriefBody | null = null;
+
+  const handle = (raw: string) => {
+    if (!raw.trim()) return;
+    const line = JSON.parse(raw) as BriefStreamLine;
+    if (line.type === "progress") onProgress(line.event);
+    else if (line.type === "result") brief = line.brief;
+    else throw new Error(line.message);
+  };
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) !== -1) {
+      handle(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+    }
+  }
+  handle(buffer);
+
+  if (!brief) throw new Error("The research stopped before the brief was finished. Try again.");
+  return brief;
+}
+
+function formatElapsed(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** Live view of a brief being built: what has been searched, read, and written. */
+function BuildProgress({ name, events }: { name: string; events: WebRunEvent[] }) {
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    const started = Date.now();
+    const id = window.setInterval(
+      () => setElapsed(Math.round((Date.now() - started) / 1000)),
+      1000,
+    );
+    return () => window.clearInterval(id);
+  }, []);
+
+  const steps = events.map((e, i) => {
+    if (e.kind === "search") {
+      const searchNo = events.slice(0, i + 1).filter((x) => x.kind === "search").length;
+      return {
+        label: `Search ${searchNo} of up to ${MAX_BRIEF_SEARCHES}`,
+        detail: `“${e.query}”`,
+      };
+    }
+    if (e.kind === "results") {
+      const shown = e.sites.slice(0, 4).join(", ");
+      const more = e.sites.length > 4 ? ` and ${e.sites.length - 4} more` : "";
+      return {
+        label: `Read ${e.count} ${e.count === 1 ? "result" : "results"}`,
+        detail: shown ? `${shown}${more}` : "",
+      };
+    }
+    if (e.kind === "section") {
+      const section = BRIEF_SECTIONS.find((sec) => sec.key === e.key);
+      return { label: `Writing: ${section?.label ?? e.key}`, detail: "" };
+    }
+    return {
+      label: "Research done, writing the brief",
+      detail: "The longest part. Each section is listed as it is written.",
+    };
+  });
+  if (steps.length === 0) {
+    steps.push({ label: "Starting the research", detail: "" });
+  }
+
+  return (
+    <Card interactive={false} className="mt-5">
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="text-sm text-ink-secondary">
+          Researching {name} and writing the brief. This takes one to two minutes.
+        </p>
+        <span className="shrink-0 font-mono text-xs text-ink-muted" aria-hidden>
+          {formatElapsed(elapsed)}
+        </span>
+      </div>
+      <ol role="status" className="mt-4 flex flex-col gap-2.5">
+        {steps.map((step, i) => {
+          const current = i === steps.length - 1;
+          return (
+            <li key={i} className="flex gap-3 text-sm animate-fade-up">
+              <span className="mt-[0.4rem] flex h-2 w-2 shrink-0 items-center justify-center">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    current ? "animate-pulse bg-primary" : "bg-border-strong"
+                  }`}
+                />
+              </span>
+              <span className="min-w-0">
+                <span className={current ? "font-medium text-ink" : "text-ink-secondary"}>
+                  {step.label}
+                  {current ? "…" : ""}
+                </span>
+                {step.detail && (
+                  <span className="block break-words text-xs text-ink-muted">
+                    {step.detail}
+                  </span>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </Card>
+  );
 }
 
 const COVERAGE_TONE = { rich: "success", moderate: "info", thin: "warning" } as const;
@@ -398,6 +538,8 @@ export default function ContactsPage() {
   const [relationship, setRelationship] = useState<Relationship>("Interviewer");
 
   const [stage, setStage] = useState<Stage>({ status: "idle" });
+  // What the research has done so far, streamed from the brief route.
+  const [buildEvents, setBuildEvents] = useState<WebRunEvent[]>([]);
   const [briefs, setBriefs] = useState<ContactBrief[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -432,8 +574,9 @@ export default function ContactsPage() {
       opts: { existing?: ContactBrief; pastedProfile?: string } = {},
     ) => {
       setStage({ status: "building", name: candidate.name });
+      setBuildEvents([]);
       try {
-        const data = await postJson<{ brief: ContactBriefBody }>("/api/contacts/brief", {
+        const briefBody = await requestBrief({
           candidate,
           relationship: rel,
           profile: user
@@ -450,10 +593,10 @@ export default function ContactsPage() {
             : undefined,
           savedRepos: readSavedRepoNames(),
           pastedProfile: opts.pastedProfile,
-        });
+        }, (event) => setBuildEvents((prev) => [...prev, event]));
         const now = new Date().toISOString();
         const brief: ContactBrief = {
-          ...data.brief,
+          ...briefBody,
           id: opts.existing?.id ?? generateId(),
           created_at: opts.existing?.created_at ?? now,
           updated_at: now,
@@ -599,10 +742,7 @@ export default function ContactsPage() {
               </p>
             )}
             {stage.status === "building" && (
-              <p className="mt-5 animate-pulse text-sm text-ink-muted">
-                Researching {stage.name} and writing the brief. This takes one
-                to two minutes.
-              </p>
+              <BuildProgress name={stage.name} events={buildEvents} />
             )}
             {stage.status === "error" && (
               <Card interactive={false} className="mt-5">

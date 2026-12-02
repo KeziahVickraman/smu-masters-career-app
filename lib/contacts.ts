@@ -102,6 +102,26 @@ export interface ContactBrief {
 export const KEY_CONTACTS = "smu_contacts";
 export const MAX_CONTACTS = 30;
 
+/**
+ * Sections of the brief in the order the model writes them, with the label the
+ * page shows while each one is being written.
+ */
+export const BRIEF_SECTIONS: readonly { key: string; label: string }[] = [
+  { key: "person", label: "Who they are and their career path" },
+  { key: "kpis", label: "The KPIs they are likely measured on" },
+  { key: "public_output", label: "Articles, talks and interviews" },
+  { key: "projects", label: "Projects and initiatives" },
+  { key: "industry_context", label: "Industry context" },
+  { key: "keyword_overlap", label: "Overlap with your keywords" },
+  { key: "outreach_note", label: "Outreach note" },
+  { key: "follow_up_note", label: "Follow-up note" },
+  { key: "likely_questions", label: "Questions they may ask you" },
+  { key: "questions_to_ask", label: "Questions to ask them" },
+];
+
+/** Upper bound on web searches per brief; the page shows "search n of up to N". */
+export const MAX_BRIEF_SEARCHES = 5;
+
 export function readContacts(): ContactBrief[] {
   if (typeof window === "undefined") return [];
   try {

@@ -5,8 +5,12 @@ import {
   extractLastJsonObject,
   normaliseUrl,
   runWithWebSearch,
+  type WebRunEvent,
+  type WebRunResult,
 } from "@/lib/claude-web";
 import {
+  BRIEF_SECTIONS,
+  MAX_BRIEF_SEARCHES,
   RELATIONSHIPS,
   type BriefKpi,
   type BriefLink,
@@ -27,6 +31,12 @@ import {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const maxDuration = 300;
+
+/** One line of the streamed response. */
+export type BriefStreamLine =
+  | { type: "progress"; event: WebRunEvent }
+  | { type: "result"; brief: ContactBriefBody }
+  | { type: "error"; message: string };
 
 const MAX_PASTE_CHARS = 12000;
 
@@ -199,114 +209,156 @@ export async function POST(req: NextRequest) {
 
   const client = new Anthropic({ apiKey: anthropicKey });
 
-  let run;
-  try {
-    run = await runWithWebSearch(client, {
-      system: systemPrompt(relationship, !!pasted),
-      user: userMessage,
-      maxTokens: 8000,
-      maxSearches: 5,
-    });
-  } catch (err) {
-    const { message, status } = describeApiError(err);
-    return NextResponse.json({ error: message }, { status });
-  }
+  // Turn a finished run into the brief, or a reason it could not be built.
+  const assemble = (
+    run: WebRunResult,
+  ): { brief: ContactBriefBody } | { error: string } => {
+    if (run.problem === "refusal") {
+      return { error: "The brief was declined for this person." };
+    }
 
-  if (run.problem === "refusal") {
-    return NextResponse.json(
-      { error: "The brief was declined for this person." },
-      { status: 422 },
-    );
-  }
+    const raw = extractLastJsonObject(run.text);
+    if (!raw || !raw.person) {
+      const why =
+        run.problem === "max_tokens"
+          ? "The brief was cut off before it finished."
+          : run.problem === "paused"
+            ? "The research ran too long and did not finish."
+            : "The brief did not come back in a usable form.";
+      return { error: `${why} Try again.` };
+    }
 
-  const raw = extractLastJsonObject(run.text);
-  if (!raw || !raw.person) {
-    const why =
-      run.problem === "max_tokens"
-        ? "The brief was cut off before it finished."
-        : run.problem === "paused"
-          ? "The research ran too long and did not finish."
-          : "The brief did not come back in a usable form.";
-    return NextResponse.json({ error: `${why} Try again.` }, { status: 502 });
-  }
-
-  // A link is verified when the search returned that exact page. With no search
-  // results to compare against, leave it unset rather than claim either way.
-  const canVerify = run.searchedUrls.size > 0;
-  const checkUrl = (url: string): { url?: string; verified?: boolean } => {
-    if (!/^https?:\/\//.test(url)) return {};
-    return {
-      url,
-      ...(canVerify ? { verified: run.searchedUrls.has(normaliseUrl(url)) } : {}),
-    };
-  };
-
-  const person = raw.person as Record<string, unknown>;
-
-  const publicOutput: BriefLink[] = objList(raw.public_output, 10)
-    .map((o) => {
-      const link = checkUrl(str(o.url));
-      if (!link.url || !str(o.title)) return null;
+    // A link is verified when the search returned that exact page. With no search
+    // results to compare against, leave it unset rather than claim either way.
+    const canVerify = run.searchedUrls.size > 0;
+    const checkUrl = (url: string): { url?: string; verified?: boolean } => {
+      if (!/^https?:\/\//.test(url)) return {};
       return {
-        title: str(o.title),
-        url: link.url,
-        ...(link.verified !== undefined ? { verified: link.verified } : {}),
-        ...(str(o.type) ? { type: str(o.type) } : {}),
-        ...(str(o.date) ? { date: str(o.date) } : {}),
-        ...(str(o.takeaway) ? { takeaway: str(o.takeaway) } : {}),
-      } as BriefLink;
-    })
-    .filter((l): l is BriefLink => l !== null);
+        url,
+        ...(canVerify ? { verified: run.searchedUrls.has(normaliseUrl(url)) } : {}),
+      };
+    };
 
-  const kpis: BriefKpi[] = objList(raw.kpis, 6)
-    .filter((k) => str(k.metric))
-    .map((k) => ({ metric: str(k.metric), why: str(k.why) }));
+    const person = raw.person as Record<string, unknown>;
 
-  const overlap: BriefOverlap[] = objList(raw.keyword_overlap, 8)
-    .filter((k) => str(k.keyword) && str(k.connection))
-    .map((k) => ({ keyword: str(k.keyword), connection: str(k.connection) }));
+    const publicOutput: BriefLink[] = objList(raw.public_output, 10)
+      .map((o) => {
+        const link = checkUrl(str(o.url));
+        if (!link.url || !str(o.title)) return null;
+        return {
+          title: str(o.title),
+          url: link.url,
+          ...(link.verified !== undefined ? { verified: link.verified } : {}),
+          ...(str(o.type) ? { type: str(o.type) } : {}),
+          ...(str(o.date) ? { date: str(o.date) } : {}),
+          ...(str(o.takeaway) ? { takeaway: str(o.takeaway) } : {}),
+        } as BriefLink;
+      })
+      .filter((l): l is BriefLink => l !== null);
 
-  const likely: BriefQuestion[] = objList(raw.likely_questions, 6)
-    .filter((q) => str(q.question))
-    .map((q) => ({
-      question: str(q.question),
-      category: (CATS.has(str(q.category)) ? str(q.category) : "Behavioural") as BriefQuestion["category"],
-      difficulty: (DIFFS.has(str(q.difficulty)) ? str(q.difficulty) : "Medium") as BriefQuestion["difficulty"],
-      answer_framework: str(q.answer_framework) || "Use a structured, example-led approach.",
-    }));
+    const kpis: BriefKpi[] = objList(raw.kpis, 6)
+      .filter((k) => str(k.metric))
+      .map((k) => ({ metric: str(k.metric), why: str(k.why) }));
 
-  const coverageRaw = str(raw.coverage);
-  const brief: ContactBriefBody = {
-    person: {
-      name: str(person.name) || str(candidate.name),
-      current_role: str(person.current_role) || str(candidate.headline),
-      company: str(person.company) || str(candidate.company),
-      ...(str(person.location) ? { location: str(person.location) } : {}),
-      summary: str(person.summary),
-      career_path: strList(person.career_path, 10),
-      shared_background: strList(person.shared_background, 5),
-    },
-    kpis,
-    public_output: publicOutput,
-    projects: objList(raw.projects, 6)
-      .filter((o) => str(o.name))
-      .map((o) => ({
-        name: str(o.name),
-        description: str(o.description),
-        ...checkUrl(str(o.url)),
-      })),
-    industry_context: objList(raw.industry_context, 6)
-      .filter((o) => str(o.point))
-      .map((o) => ({ point: str(o.point), ...checkUrl(str(o.url)) })),
-    keyword_overlap: overlap,
-    outreach_note: str(raw.outreach_note),
-    follow_up_note: str(raw.follow_up_note),
-    likely_questions: likely,
-    questions_to_ask: strList(raw.questions_to_ask, 6),
-    coverage:
-      coverageRaw === "rich" || coverageRaw === "moderate" ? coverageRaw : "thin",
-    gaps: strList(raw.gaps, 6),
+    const overlap: BriefOverlap[] = objList(raw.keyword_overlap, 8)
+      .filter((k) => str(k.keyword) && str(k.connection))
+      .map((k) => ({ keyword: str(k.keyword), connection: str(k.connection) }));
+
+    const likely: BriefQuestion[] = objList(raw.likely_questions, 6)
+      .filter((q) => str(q.question))
+      .map((q) => ({
+        question: str(q.question),
+        category: (CATS.has(str(q.category)) ? str(q.category) : "Behavioural") as BriefQuestion["category"],
+        difficulty: (DIFFS.has(str(q.difficulty)) ? str(q.difficulty) : "Medium") as BriefQuestion["difficulty"],
+        answer_framework: str(q.answer_framework) || "Use a structured, example-led approach.",
+      }));
+
+    const coverageRaw = str(raw.coverage);
+    const brief: ContactBriefBody = {
+      person: {
+        name: str(person.name) || str(candidate.name),
+        current_role: str(person.current_role) || str(candidate.headline),
+        company: str(person.company) || str(candidate.company),
+        ...(str(person.location) ? { location: str(person.location) } : {}),
+        summary: str(person.summary),
+        career_path: strList(person.career_path, 10),
+        shared_background: strList(person.shared_background, 5),
+      },
+      kpis,
+      public_output: publicOutput,
+      projects: objList(raw.projects, 6)
+        .filter((o) => str(o.name))
+        .map((o) => ({
+          name: str(o.name),
+          description: str(o.description),
+          ...checkUrl(str(o.url)),
+        })),
+      industry_context: objList(raw.industry_context, 6)
+        .filter((o) => str(o.point))
+        .map((o) => ({ point: str(o.point), ...checkUrl(str(o.url)) })),
+      keyword_overlap: overlap,
+      outreach_note: str(raw.outreach_note),
+      follow_up_note: str(raw.follow_up_note),
+      likely_questions: likely,
+      questions_to_ask: strList(raw.questions_to_ask, 6),
+      coverage:
+        coverageRaw === "rich" || coverageRaw === "moderate" ? coverageRaw : "thin",
+      gaps: strList(raw.gaps, 6),
+    };
+
+    return { brief };
   };
 
-  return NextResponse.json({ brief });
+  // The response is a stream of JSON lines: "progress" lines while the research
+  // runs (each search, each batch of results, the start of writing), then one
+  // "result" or "error" line. The wait is over a minute, so the page shows what
+  // is actually happening rather than a spinner.
+  const encoder = new TextEncoder();
+  const aborter = new AbortController();
+  let closed = false;
+
+  const body_stream = new ReadableStream({
+    async start(controller) {
+      const send = (line: BriefStreamLine) => {
+        if (!closed) controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+      };
+      try {
+        const run = await runWithWebSearch(client, {
+          system: systemPrompt(relationship, !!pasted),
+          user: userMessage,
+          maxTokens: 8000,
+          maxSearches: MAX_BRIEF_SEARCHES,
+          onEvent: (event) => send({ type: "progress", event }),
+          watchKeys: BRIEF_SECTIONS.map((sec) => sec.key),
+          signal: aborter.signal,
+        });
+        const outcome = assemble(run);
+        send(
+          "brief" in outcome
+            ? { type: "result", brief: outcome.brief }
+            : { type: "error", message: outcome.error },
+        );
+      } catch (err) {
+        send({ type: "error", message: describeApiError(err).message });
+      } finally {
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      }
+    },
+    // The page went away: stop the research so it does not run on unread.
+    cancel() {
+      closed = true;
+      aborter.abort();
+    },
+  });
+
+  return new Response(body_stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }

@@ -89,6 +89,10 @@ interface QuestionsRequest {
   tihContent?: TIHTopic[];
   // Likely questions from saved contact briefs. Used only when "contacts" is active.
   contactQuestions?: ContactQuestionInput[];
+  // Set when the user stopped generation early: skip Claude and return only the
+  // sourced questions (banks, TIH, contacts), deduped against `existingQuestions`.
+  sourcedOnly?: boolean;
+  existingQuestions?: string[];
 }
 
 const MAX_CONTACT_QUESTIONS = 6;
@@ -260,6 +264,8 @@ export async function POST(req: NextRequest) {
     sources = [],
     tihContent = [],
     contactQuestions = [],
+    sourcedOnly = false,
+    existingQuestions = [],
   } = body;
 
   if (!profile?.target_role?.trim()) {
@@ -324,6 +330,29 @@ export async function POST(req: NextRequest) {
 
   for (const tq of tihCandidates) {
     supplementary.push({ ...tq, origin: "Tech Interview Handbook" });
+  }
+
+  // Drop sourced questions that near-duplicate one already kept (generated or
+  // sourced). Ids derive from the text, so a "practised" mark survives toggling
+  // other sources on and off.
+  const dedupeSupplementary = (seen: Set<string>[]): InterviewQuestion[] => {
+    const kept: InterviewQuestion[] = [];
+    for (const sq of supplementary) {
+      const words = wordSet(sq.question);
+      if (seen.some((s) => jaccard(s, words) > 0.6)) continue;
+      seen.push(words);
+      kept.push({ id: `src-${textHash(sq.question)}`, ...sq });
+    }
+    return kept;
+  };
+
+  // Early stop: the client already holds the generated questions it wants.
+  if (sourcedOnly) {
+    const seen = (Array.isArray(existingQuestions) ? existingQuestions : [])
+      .filter((q): q is string => typeof q === "string")
+      .slice(0, 60)
+      .map((q) => wordSet(q));
+    return NextResponse.json({ questions: dedupeSupplementary(seen) });
   }
 
   // Saved repos only contribute when explicitly enabled (default on when unset).
@@ -433,43 +462,45 @@ Generate the 20 personalised interview questions now. Return the JSON array only
   });
 
   const encoder = new TextEncoder();
+  // Set when the client disconnects or stops early, so nothing more is written.
+  let cancelled = false;
   const readable = new ReadableStream({
     start(controller) {
-      // Accumulate the generated text so TIH questions can be deduped against
-      // it before being appended to the same stream.
+      // Accumulate the generated text so sourced questions can be deduped
+      // against it before being appended to the same stream.
       let generatedText = "";
 
       anthropicStream.on("text", (delta) => {
+        if (cancelled) return;
         generatedText += delta;
         controller.enqueue(encoder.encode(delta));
       });
 
       anthropicStream.once("finalMessage", () => {
-        if (supplementary.length > 0) {
-          // Dedupe sourced questions against the generated set — and against
-          // each other — by similarity.
-          const seen = extractQuestionStrings(generatedText).map((g) => g.words);
-          for (const sq of supplementary) {
-            const words = wordSet(sq.question);
-            if (seen.some((s) => jaccard(s, words) > 0.6)) continue;
-            seen.push(words);
-            // Id derived from the text, so a "practised" mark survives toggling
-            // other sources on and off.
-            const obj: InterviewQuestion = {
-              id: `src-${textHash(sq.question)}`,
-              ...sq,
-            };
-            // Leading comma keeps objects separated; the client parser is
-            // brace-based and ignores commas / array structure.
-            controller.enqueue(encoder.encode(`,\n${JSON.stringify(obj)}`));
-          }
+        if (cancelled) return;
+        const seen = extractQuestionStrings(generatedText).map((g) => g.words);
+        for (const obj of dedupeSupplementary(seen)) {
+          // Leading comma keeps objects separated; the client parser is
+          // brace-based and ignores commas / array structure.
+          controller.enqueue(encoder.encode(`,\n${JSON.stringify(obj)}`));
         }
         controller.close();
       });
 
       anthropicStream.once("error", (err: Error) => {
+        if (cancelled) return;
         controller.error(err);
       });
+
+      // Without a listener the SDK reports a deliberate abort as an
+      // unhandled rejection.
+      anthropicStream.on("abort", () => {});
+    },
+    // The reader went away (user stopped early, regenerated, or left the page):
+    // stop the Claude request so it does not keep generating unread questions.
+    cancel() {
+      cancelled = true;
+      anthropicStream.abort();
     },
   });
 

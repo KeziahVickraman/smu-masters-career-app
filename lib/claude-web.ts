@@ -14,7 +14,7 @@ export const WEB_MODEL = "claude-sonnet-4-6";
 
 const MAX_CONTINUATIONS = 2;
 // Per-request ceiling. Without it a slow search turn can hold the route open
-// for many minutes; the SDK default is 10 minutes plus retries.
+// for many minutes.
 const REQUEST_TIMEOUT_MS = 150_000;
 
 export interface WebRunResult {
@@ -26,6 +26,22 @@ export interface WebRunResult {
   problem?: "refusal" | "max_tokens" | "paused";
 }
 
+/** What the run is doing right now, reported as it happens. */
+export type WebRunEvent =
+  | { kind: "search"; query: string }
+  | { kind: "results"; count: number; sites: string[] }
+  | { kind: "writing" }
+  /** A watched top-level key of the JSON answer has started to appear. */
+  | { kind: "section"; key: string };
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
 export async function runWithWebSearch(
   client: Anthropic,
   opts: {
@@ -33,15 +49,24 @@ export async function runWithWebSearch(
     user: string;
     maxTokens: number;
     maxSearches: number;
+    /** Called as each search starts, returns, and when the answer starts. */
+    onEvent?: (event: WebRunEvent) => void;
+    /** JSON keys of the answer to report, as "section" events, when first written. */
+    watchKeys?: readonly string[];
+    /** Abort the run, e.g. when the caller has gone away. */
+    signal?: AbortSignal;
   },
 ): Promise<WebRunResult> {
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.user }];
   const searchedUrls = new Set<string>();
   let text = "";
   let problem: WebRunResult["problem"];
+  let writingReported = false;
+  const pendingKeys = [...(opts.watchKeys ?? [])];
 
   for (let i = 0; i <= MAX_CONTINUATIONS; i++) {
-    const response = await client.messages.create(
+    // Streamed so progress can be reported while the run is in flight.
+    const stream = client.messages.stream(
       {
         model: WEB_MODEL,
         max_tokens: opts.maxTokens,
@@ -59,8 +84,60 @@ export async function runWithWebSearch(
         ],
         messages,
       },
-      { timeout: REQUEST_TIMEOUT_MS, maxRetries: 0 },
+      { maxRetries: 0, signal: opts.signal },
     );
+
+    stream.on("contentBlock", (block) => {
+      if (block.type === "server_tool_use" && block.name === "web_search") {
+        const query = (block.input as { query?: unknown } | null)?.query;
+        if (typeof query === "string" && query.trim()) {
+          opts.onEvent?.({ kind: "search", query: query.trim() });
+        }
+      } else if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
+        const sites = [
+          ...new Set(
+            block.content
+              .map((r) => (r.type === "web_search_result" ? hostOf(r.url) : ""))
+              .filter(Boolean),
+          ),
+        ];
+        opts.onEvent?.({ kind: "results", count: block.content.length, sites });
+      }
+    });
+    // The answer is a JSON object; text before the first brace is preamble.
+    stream.on("text", (_delta, snapshot) => {
+      if (!writingReported && snapshot.includes("{")) {
+        writingReported = true;
+        opts.onEvent?.({ kind: "writing" });
+      }
+      // Keys are reported in the order listed, so one mentioned early inside
+      // another section's prose cannot jump the queue.
+      while (
+        writingReported &&
+        pendingKeys.length > 0 &&
+        snapshot.includes(`"${pendingKeys[0]}"`)
+      ) {
+        opts.onEvent?.({ kind: "section", key: pendingKeys.shift()! });
+      }
+    });
+
+    // The SDK's own timeout does not cover the body of a streamed response,
+    // so the ceiling is enforced here.
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stream.abort();
+    }, REQUEST_TIMEOUT_MS);
+
+    let response: Anthropic.Message;
+    try {
+      response = await stream.finalMessage();
+    } catch (err) {
+      if (timedOut) throw new Anthropic.APIConnectionTimeoutError();
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
 
     for (const block of response.content) {
       if (block.type === "text") {
