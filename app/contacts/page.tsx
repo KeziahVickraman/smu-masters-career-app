@@ -600,8 +600,8 @@ export default function ContactsPage() {
             )}
             {stage.status === "building" && (
               <p className="mt-5 animate-pulse text-sm text-ink-muted">
-                Researching {stage.name} and writing the brief. This usually takes
-                30–90 seconds.
+                Researching {stage.name} and writing the brief. This takes one
+                to two minutes.
               </p>
             )}
             {stage.status === "error" && (

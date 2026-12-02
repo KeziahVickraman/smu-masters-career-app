@@ -12,7 +12,10 @@ import Anthropic from "@anthropic-ai/sdk";
 // Same model as the rest of the app's routes.
 export const WEB_MODEL = "claude-sonnet-4-6";
 
-const MAX_CONTINUATIONS = 3;
+const MAX_CONTINUATIONS = 2;
+// Per-request ceiling. Without it a slow search turn can hold the route open
+// for many minutes; the SDK default is 10 minutes plus retries.
+const REQUEST_TIMEOUT_MS = 150_000;
 
 export interface WebRunResult {
   /** All text blocks of the final turn, concatenated */
@@ -38,19 +41,26 @@ export async function runWithWebSearch(
   let problem: WebRunResult["problem"];
 
   for (let i = 0; i <= MAX_CONTINUATIONS; i++) {
-    const response = await client.messages.create({
-      model: WEB_MODEL,
-      max_tokens: opts.maxTokens,
-      system: opts.system,
-      tools: [
-        {
-          type: "web_search_20260209",
-          name: "web_search",
-          max_uses: opts.maxSearches,
-        },
-      ],
-      messages,
-    });
+    const response = await client.messages.create(
+      {
+        model: WEB_MODEL,
+        max_tokens: opts.maxTokens,
+        system: opts.system,
+        // Basic search variant, chosen for latency. In testing, one brief
+        // on web_search_20260209 (which filters results by running code
+        // server-side) with 8 searches took ~5 minutes; this variant with 5
+        // searches took ~90 seconds. The two changes were not timed separately.
+        tools: [
+          {
+            type: "web_search_20250305",
+            name: "web_search",
+            max_uses: opts.maxSearches,
+          },
+        ],
+        messages,
+      },
+      { timeout: REQUEST_TIMEOUT_MS, maxRetries: 0 },
+    );
 
     for (const block of response.content) {
       if (block.type === "text") {
@@ -141,6 +151,9 @@ export function extractLastJsonObject(text: string): Record<string, unknown> | n
 
 /** Map an Anthropic SDK error to a short message and HTTP status for the client. */
 export function describeApiError(err: unknown): { message: string; status: number } {
+  if (err instanceof Anthropic.APIConnectionTimeoutError) {
+    return { message: "The research took too long and was stopped. Try again.", status: 504 };
+  }
   if (err instanceof Anthropic.AuthenticationError) {
     return { message: "The Anthropic API key was rejected.", status: 503 };
   }

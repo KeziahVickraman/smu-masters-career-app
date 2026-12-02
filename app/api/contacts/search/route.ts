@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
       system: SYSTEM,
       user: `Name: ${name}\nCompany: ${company}${role ? `\nRole (as the student understands it): ${role}` : ""}\n\nFind who this is and return the JSON object.`,
       maxTokens: 2000,
-      maxSearches: 4,
+      maxSearches: 3,
     });
   } catch (err) {
     const { message, status } = describeApiError(err);

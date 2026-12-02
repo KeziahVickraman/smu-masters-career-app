@@ -205,7 +205,7 @@ export async function POST(req: NextRequest) {
       system: systemPrompt(relationship, !!pasted),
       user: userMessage,
       maxTokens: 8000,
-      maxSearches: 8,
+      maxSearches: 5,
     });
   } catch (err) {
     const { message, status } = describeApiError(err);
