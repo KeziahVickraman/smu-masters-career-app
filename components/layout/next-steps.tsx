@@ -162,7 +162,7 @@ export function NextSteps() {
     <section className="mt-12 animate-fade-up">
       <div className="flex items-end justify-between">
         <div>
-          <h2 className="font-display text-[1.375rem] font-semibold text-ink">
+          <h2 className="font-display text-[1.75rem] font-semibold leading-tight text-primary">
             What to work on next
           </h2>
           <p className="mt-1 text-sm text-ink-secondary">
@@ -172,7 +172,7 @@ export function NextSteps() {
           </p>
         </div>
         {hydrated && (
-          <span className="shrink-0 font-mono text-[11px] font-semibold uppercase tracking-widest text-ink-muted">
+          <span className="shrink-0 font-mono text-xs font-semibold uppercase tracking-widest text-ink-muted">
             {completed} / {steps.length}
           </span>
         )}
@@ -186,14 +186,14 @@ export function NextSteps() {
               <Card
                 interactive={isCurrent}
                 className={`flex items-center gap-4 animate-fade-up ${
-                  isCurrent ? "border-primary/40" : ""
+                  isCurrent ? "border-l-[3px] border-l-gold" : ""
                 } ${step.done ? "opacity-70" : ""}`}
                 style={{ animationDelay: `${index * 50}ms` }}
               >
                 {step.done ? <CheckIcon /> : <StepDot active={isCurrent} />}
 
                 <div className="min-w-0 flex-1">
-                  <p className="font-mono text-[11px] font-medium uppercase tracking-[0.05em] text-ink-muted">
+                  <p className="font-mono text-xs font-medium uppercase tracking-[0.05em] text-ink-muted">
                     {step.label}
                   </p>
                   <p

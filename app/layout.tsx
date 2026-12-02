@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
-import { DM_Mono, Hanken_Grotesk, Newsreader } from "next/font/google";
+import { Barlow_Condensed, DM_Mono, Hanken_Grotesk } from "next/font/google";
 import { ProfileProvider } from "@/contexts/profile-context";
 import "./globals.css";
 
-const displayFont = Newsreader({
+const displayFont = Barlow_Condensed({
   variable: "--font-display",
   subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  style: ["normal", "italic"],
+  weight: ["500", "600", "700"],
 });
 
 const bodyFont = Hanken_Grotesk({

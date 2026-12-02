@@ -1,91 +1,92 @@
 @import "tailwindcss";
 
-:root {
-  /* Surfaces — warm paper tones, not clinical white */
-  --color-background: #f9f9f9;
-  --color-paper: #f8efe6;
-  --color-paper-dark: #e5e1da;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f3f3f4;
+/*
+ * Design tokens — the single source of truth. See DESIGN.md.
+ *
+ * `@theme static` both generates the Tailwind utilities (bg-paper, text-ink,
+ * border-border …) and emits every token as a CSS variable on :root, so
+ * var(--color-…) works in plain CSS and inline styles too. Change a colour
+ * here and nowhere else.
+ *
+ * Contrast (WCAG 2.1): every text colour below is ≥ 4.5:1 on paper,
+ * paper-dark, surface and surface-muted. border-control is ≥ 3:1 on the same
+ * four surfaces, as required for form-control boundaries.
+ */
+@theme static {
+  /* Surfaces — cool, clean neutrals that let the navy and gold carry the brand */
+  --color-background: #ffffff;
+  --color-paper: #f5f6fa; /* page background */
+  --color-paper-dark: #e7e9f1; /* section breaks, secondary containers */
+  --color-surface: #ffffff; /* cards, inputs */
+  --color-surface-muted: #f0f2f7;
 
-  /* Ink — charcoal not pure black */
-  --color-text-primary: #1a1c1c;
-  --color-text-secondary: #46464b;
-  --color-text-muted: #77767c;
+  /* Ink — navy-tinted, not neutral grey */
+  --color-ink: #1b1e2e;
+  --color-ink-secondary: #454a5e;
+  --color-ink-muted: #5d6278;
 
-  /* Primary — deep charcoal ink */
-  --color-primary: #1d1f27;
-  --color-primary-light: #05070e; /* hover/near-black — name kept for existing utilities */
-  --color-primary-hover: #05070e;
+  /* Primary — SMU blue */
+  --color-primary: #151c55;
+  --color-primary-hover: #0c1138;
+  --color-primary-light: #0c1138; /* legacy alias of primary-hover */
 
-  /* Accent — SMU red, used sparingly */
-  --color-accent: #c22032;
+  /* SMU gold */
+  --color-gold: #8a704c; /* fills and rules; white text on it passes AA */
+  --color-gold-dark: #69553a; /* gold text on light surfaces, hover fill */
+  --color-gold-light: #d9c9a3; /* gold text and rules on navy */
+
+  /* Accent — red, reserved for errors, required marks and destructive actions */
+  --color-accent: #b3261e;
 
   /* Borders */
-  --color-border: #c7c6cb;
-  --color-border-strong: #46464b;
+  --color-border: #d5d8e3; /* decorative: cards, dividers */
+  --color-border-control: #777c92; /* inputs, selects, checkboxes */
+  --color-border-strong: #454a5e;
 
   /* Semantic */
-  --color-success: #1a7f4b;
-  --color-warning: #b45309;
-  --color-info: #204986;
+  --color-success: #156b3f;
+  --color-warning: #964508;
+  --color-info: #1f4fa3;
 
-  /* Source badge colours */
-  --color-badge-wso: #b45309;
-  --color-badge-pl: #1a7f4b;
-  --color-badge-tih: #204986;
-  --color-badge-generated: #46464b;
-
-  /* Shape — sharp edges, 2px only for pills/badges */
-  --radius-sm: 2px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  --radius-pill: 2px;
+  /* Source badges */
+  --color-badge-wso: #964508;
+  --color-badge-pl: #156b3f;
+  --color-badge-tih: #1f4fa3;
+  --color-badge-generated: #454a5e;
 }
 
 @theme inline {
-  --color-background: #f9f9f9;
-  --color-paper: #f8efe6;
-  --color-paper-dark: #e5e1da;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f3f3f4;
-  --color-primary: #1d1f27;
-  --color-primary-light: #05070e;
-  --color-primary-hover: #05070e;
-  --color-accent: #c22032;
-  --color-ink: #1a1c1c;
-  --color-ink-secondary: #46464b;
-  --color-ink-muted: #77767c;
-  --color-border: #c7c6cb;
-  --color-border-strong: #46464b;
-  --color-success: #1a7f4b;
-  --color-warning: #b45309;
-  --color-info: #204986;
-  --color-badge-wso: #b45309;
-  --color-badge-pl: #1a7f4b;
-  --color-badge-tih: #204986;
-  --color-badge-generated: #46464b;
-  --font-display: var(--font-display), Georgia, serif;
+  /* Font families are injected by next/font in app/layout.tsx */
+  --font-display: var(--font-display), "Arial Narrow", sans-serif;
   --font-sans: var(--font-body), "Hanken Grotesk", sans-serif;
   --font-mono: var(--font-mono), "DM Mono", monospace;
-  --radius-sm: 2px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  /* No shadows — flat printed surfaces */
-  --shadow-2xs: none;
-  --shadow-xs: none;
-  --shadow-sm: none;
-  --shadow-md: none;
-  --shadow-lg: none;
-  --shadow-xl: none;
-  --shadow-2xl: none;
+
+  /* Shape — small, quiet radii like smu.edu.sg */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+}
+
+:root {
+  /* Legacy names, kept so existing var() references keep working */
+  --color-text-primary: var(--color-ink);
+  --color-text-secondary: var(--color-ink-secondary);
+  --color-text-muted: var(--color-ink-muted);
+
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-pill: 3px;
+
+  --shadow-card: 0 1px 2px rgb(21 28 85 / 0.06), 0 1px 3px rgb(21 28 85 / 0.04);
+  --shadow-card-hover: 0 6px 16px rgb(21 28 85 / 0.1);
 }
 
 body {
   background: var(--color-paper);
-  color: var(--color-text-primary);
+  color: var(--color-ink);
   font-family: var(--font-body), "Hanken Grotesk", sans-serif;
   font-size: 1rem;
   line-height: 1.5;
@@ -95,30 +96,62 @@ body {
   a {
     color: inherit;
   }
+
+  /* One visible keyboard focus indicator for every interactive element. */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
 }
 
-.app-shell {
-  @apply mx-auto w-full max-w-[1200px] px-6 pb-12 pt-24 md:px-12;
+/*
+ * 12px type floor (DESIGN.md: no text below 12px).
+ * Temporary shim: feature pages still carry sub-12px utility classes. This
+ * lifts them to the floor without editing those files. Delete once the
+ * classes themselves are replaced in the page-by-page pass.
+ */
+.text-\[9px\],
+.text-\[10px\],
+.text-\[11px\] {
+  font-size: 0.75rem;
 }
 
-.content-narrow {
-  @apply max-w-[800px];
+@layer components {
+  .app-shell {
+    @apply mx-auto w-full max-w-[1200px] px-6 pb-16 pt-24 md:px-12;
+  }
+
+  .content-narrow {
+    @apply max-w-[800px];
+  }
+
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    padding: 20px 24px;
+    transition:
+      border-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  .card-interactive:hover {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-card-hover);
+  }
 }
 
+/* Headlines: condensed sans, always upright (older markup still says italic). */
 .font-display {
-  font-family: var(--font-display), Georgia, serif;
+  font-family: var(--font-display), "Arial Narrow", sans-serif;
+  font-style: normal;
+  letter-spacing: 0.005em;
 }
 
-.card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 20px 24px;
-  transition: border-color 150ms ease;
-}
-
-.card-interactive:hover {
-  border-color: var(--color-border-strong);
+/* The angled panel from smu.edu.sg, used on the home hero. */
+.slant-left {
+  clip-path: polygon(28% 0, 100% 0, 100% 100%, 0 100%);
 }
 
 @keyframes fadeUp {
@@ -134,4 +167,16 @@ body {
 
 .animate-fade-up {
   animation: fadeUp 300ms ease forwards;
+}
+
+/* Respect the OS "reduce motion" setting. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
