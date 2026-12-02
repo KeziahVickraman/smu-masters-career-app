@@ -1,251 +1,167 @@
-# DESIGN SYSTEM — SMU Career Companion
+# Design System — SMU Career Companion
 
-> Reference this file in every UI prompt. All components, pages, and layouts must conform to this spec.
+Read this before writing any UI. It replaces the earlier DESIGN.md and
+APP_REDESIGN.md, which described two different visual directions.
 
----
+## Where the values live
 
-## Design Philosophy
+Tokens are defined once, in [app/globals.css](app/globals.css), inside the
+`@theme` blocks. That file is the source of truth; this document explains how
+to use the tokens and does not repeat every value. There is no
+`tailwind.config.ts` — Tailwind v4 reads the theme from the CSS.
 
-This app is for SMU Masters students — smart, ambitious, time-poor. The design should feel like a **premium career intelligence tool**, not a university portal. Think Bloomberg Terminal meets Linear.app: data-dense but calm, institutional but modern, serious but not cold.
+- Use the Tailwind utilities (`bg-paper`, `text-ink-muted`, `border-border`).
+- In plain CSS or inline styles use the variables (`var(--color-accent)`).
+- Do not write hex values in components. If a colour is missing, add a token.
 
-**One sentence brief:** *The career tool that actually respects your intelligence.*
+## Direction
 
-**What it should NOT feel like:**
-- The SMU website (blue-heavy, corporate, portal-like)
-- A generic SaaS landing page (purple gradients, floating blobs)
-- A student project (Bootstrap defaults, card soup)
+The app takes its look from [smu.edu.sg](https://www.smu.edu.sg/): SMU blue and
+gold on clean, cool neutrals, condensed sans headlines, small radii, soft
+shadows, and the angled panel as a motif. It should read as part of the SMU
+family while staying a calm, data-dense working tool.
 
----
+The audience is SMU Masters students: capable, short on time, often on a phone
+between classes.
 
-## Colour Palette
+## Colour
 
-SMU brand colours as the foundation, reinterpreted with restraint.
+| Token | Use |
+|---|---|
+| `primary` / `primary-hover` | SMU blue `#151c55`: header, hero, headings, primary buttons, active states |
+| `gold` | SMU gold `#8a704c`: fills and rules — the one gold call-to-action, card top rules, the hero panel |
+| `gold-dark` | Gold text on light surfaces (eyebrows, subtitles), gold hover |
+| `gold-light` | Gold text and rules on navy (logo, active nav underline) |
+| `paper` | Page background |
+| `paper-dark` | Section breaks, secondary containers, progress tracks |
+| `surface` | Cards, inputs, elevated containers |
+| `surface-muted` | Table row hover, quiet fills, badge backgrounds |
+| `ink` / `ink-secondary` / `ink-muted` | Body text, supporting text, captions and placeholders |
+| `accent` | Red. Errors, required marks and destructive actions only |
+| `border` | Decorative lines: cards, dividers, table rows |
+| `border-control` | The boundary of anything you can type in or tick |
+| `border-strong` | Emphasis borders |
+| `success` / `warning` / `info` | Status only, always paired with a text label |
 
-```css
-:root {
-  /* Base */
-  --color-background:     #F7F6F3;   /* warm off-white, not pure white */
-  --color-surface:        #FFFFFF;
-  --color-surface-muted:  #EFEFEC;
+Rules:
 
-  /* SMU-derived primaries — used sparingly */
-  --color-primary:        #002147;   /* SMU navy — headlines, CTAs only */
-  --color-primary-light:  #1A3A6B;   /* hover states */
-  --color-accent:         #C8102E;   /* SMU red — single accent, badges, active states */
-
-  /* Text */
-  --color-text-primary:   #111110;
-  --color-text-secondary: #6B6A67;
-  --color-text-muted:     #A8A7A3;
-
-  /* Borders */
-  --color-border:         #E4E3DF;
-  --color-border-strong:  #C9C8C4;
-
-  /* Semantic */
-  --color-success:        #1A7F4B;
-  --color-warning:        #B45309;
-  --color-info:           #1D4ED8;
-}
-```
-
-**Rule:** Navy (`--color-primary`) appears on at most 2 elements per screen. Red (`--color-accent`) appears on at most 1. Everything else is neutral.
-
----
+- Navy carries the brand; gold is the highlight. Gold appears a few times per
+  screen at most, and only one gold button.
+- On navy use white, `white/75` or `gold-light` for text. Never `gold` or
+  `gold-dark` text on navy, and never `gold-light` text on a light surface.
+- Every text token is at least 4.5:1 on all four light surfaces, and white on
+  `gold` is 4.66:1. `border-control` is at least 3:1. Re-check contrast before
+  changing or adding a colour.
+- Never rely on colour alone to carry meaning; pair it with a word or icon.
+- No gradients. No coloured card backgrounds. Light mode only.
+- `primary-light` is a legacy alias of `primary-hover`; use `primary-hover`.
 
 ## Typography
 
-```css
-/* Import in layout.tsx or globals.css */
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;400;500;600&family=DM+Mono:wght@400;500&display=swap');
+| Role | Font | Size / weight |
+|---|---|---|
+| Display | Barlow Condensed | 2.5rem mobile, 3.5rem desktop / 600 |
+| H1 | Barlow Condensed | 2rem / 600 |
+| H2 | Barlow Condensed | 1.75rem / 600 |
+| H3 | Barlow Condensed | 1.25rem / 600 |
+| Body | Hanken Grotesk | 1rem / 400 |
+| Small | Hanken Grotesk | 0.875rem / 400 |
+| Eyebrow | Hanken Grotesk | 0.875rem / 600, uppercase, tracked 0.12em |
+| Mono | DM Mono | 0.75rem / 500 — tags, repo names, badges |
 
-:root {
-  --font-display:  'Instrument Serif', Georgia, serif;   /* headlines, hero text */
-  --font-body:     'DM Sans', sans-serif;                /* all UI, body copy */
-  --font-mono:     'DM Mono', monospace;                 /* code, tags, labels */
-}
-```
+- Headlines use `font-display`, upright, in `primary` on light surfaces and
+  white on navy. Do not italicise them.
+- Buttons and navigation are sentence case, not uppercase.
+- **Nothing below 12px (`text-xs`).** globals.css contains a temporary shim that
+  lifts older `text-[9px]`–`text-[11px]` classes to 12px; do not add new ones.
+- Headlines must wrap. Do not use `whitespace-nowrap` on headings.
 
-**Usage:**
-- `--font-display` → page titles, section headers, hero statements only
-- `--font-body` → everything else (nav, cards, buttons, body text)
-- `--font-mono` → skill tags, repo names, role labels, status badges
+## Shape, surface, motion
 
-**Type scale:**
-```
-Display:   3rem / 700 weight  — hero headings
-H1:        2rem / 600
-H2:        1.375rem / 600
-H3:        1.125rem / 500
-Body:      0.9375rem / 400    — 15px
-Small:     0.8125rem / 400    — 13px
-Label:     0.75rem / 500      — 12px, uppercase, tracked
-```
+- Radius is small: 3px for badges (`rounded-sm`), 4px for buttons, inputs and
+  cards (`rounded-md`), 6px for large panels (`rounded-lg`).
+- Cards are white with a 1px border and a soft navy-tinted shadow. Clickable
+  cards darken the border to navy and lift the shadow on hover.
+- The angled panel (`.slant-left`) is for hero bands only, in gold on navy.
+- Transitions are 150ms ease. Entrances use `animate-fade-up` (300ms), with
+  50ms stagger. Nothing longer than 400ms, no bounce.
+- Motion is disabled automatically for users who ask for reduced motion.
 
----
+## Layout
 
-## Spacing & Layout
+- Page: `.app-shell` (max 1200px, 24px gutters on mobile, 48px on desktop).
+- Text-heavy content: `.content-narrow` (max 800px).
+- Design for 375px first, then check 768px and 1280px. No horizontal page
+  scroll; wide tables scroll inside their own container.
 
-- Base unit: `4px`
-- Page max-width: `1200px`, centered
-- Content max-width: `800px` for text-heavy sections
-- Page padding: `24px` mobile, `48px` desktop
+## Components
 
-**Grid:** 12-column. Cards sit in 4-col or 6-col spans. Never full-width cards.
+Use the primitives in [components/ui/](components/ui/) and the shared layout
+pieces in [components/layout/](components/layout/) before writing a one-off.
 
-**Radius:**
-```css
---radius-sm:  4px    /* tags, badges */
---radius-md:  8px    /* cards, inputs */
---radius-lg:  12px   /* modals, large panels */
---radius-xl:  20px   /* hero elements only */
-```
+- **Button** — `primary` (navy), `secondary` (navy outline), `gold` (the one
+  call-to-action), `inverse` (on navy), `danger`; sizes `compact` (32px),
+  `default` (36px), `hero` (44px). All grow to 44px on touch devices. One
+  primary or gold button per view.
+- **Input / Textarea / Select / Checkbox** — `border-control` boundary, 40px
+  tall. Every field has a visible `<Label>` tied to it with `htmlFor`.
+- **Card** — `.card`; add `interactive` only when the whole card is clickable.
+- **Badge** — mono, uppercase, 12px. Tones map to the semantic colours.
+- **Table** — horizontal rules only, row hover in `surface-muted`.
+- **Navigation** — fixed navy header, 64px, white links, active link has a 3px
+  `gold-light` underline.
 
----
+## Accessibility baseline
 
-## Component Patterns
+- Keyboard focus is a 2px `primary` outline, applied globally; on navy add
+  `focus-visible:outline-white`. Never add `outline-none` without supplying an
+  equally visible replacement.
+- Everything that works with a mouse works with a keyboard, in a sensible order.
+- Icon-only buttons have an `aria-label`. Decorative icons are `aria-hidden`.
+- Content that changes without a page load (results arriving, errors, "saved")
+  is announced through an `aria-live` region.
+- Touch targets are at least 44px on touch devices.
 
-### Cards
-- Background: `--color-surface`
-- Border: `1px solid var(--color-border)`
-- Shadow: `0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)`
-- Hover shadow: `0 4px 12px rgba(0,0,0,0.08)`
-- Padding: `20px 24px`
-- Transition: `box-shadow 150ms ease, transform 150ms ease`
-- Hover transform: `translateY(-1px)`
-- **No coloured card backgrounds.** Colour lives in badges and accents only.
+## Usability rules (Nielsen's ten)
 
-### Buttons
-```
-Primary:   bg --color-primary, text white, hover --color-primary-light
-Secondary: bg transparent, border --color-border, text --color-text-primary
-Danger:    bg transparent, border --color-accent, text --color-accent
-```
-- Height: `36px` (default), `32px` (compact), `44px` (hero CTA)
-- Font: `--font-body`, 14px, weight 500
-- Radius: `--radius-md`
-- No rounded-full pill buttons except for tags
+Each rule is a requirement for every screen, and the checklist used in review.
 
-### Tags / Badges
-```css
-/* Skill / role tags */
-font-family: var(--font-mono);
-font-size: 11px;
-font-weight: 500;
-text-transform: uppercase;
-letter-spacing: 0.05em;
-padding: 3px 8px;
-border-radius: var(--radius-sm);
-background: var(--color-surface-muted);
-color: var(--color-text-secondary);
-border: 1px solid var(--color-border);
-```
+1. **Show system status.** Every request shows a skeleton or progress text
+   within 100ms, and says when it has finished or failed. Streaming output
+   shows what is happening now.
+2. **Speak the student's language.** No internal names (`enrich`, `sweep`) or
+   developer text in the interface. Dates, currency and places in Singapore
+   conventions.
+3. **Give control and a way out.** Anything that takes more than a moment can
+   be cancelled. Every delete can be undone. Back never loses entered data.
+4. **Be consistent.** Same word, same component and same position for the same
+   thing on every page. Tokens and primitives only.
+5. **Prevent errors.** Validate as the student types. Disable a button only
+   with a visible reason. Confirm before anything destructive or irreversible.
+6. **Show, don't make them remember.** The active profile and target role stay
+   visible. Offer recent searches and saved filters instead of blank fields.
+7. **Serve novices and experts.** Sensible defaults for first use; keyboard
+   shortcuts and shareable URLs for repeat use.
+8. **Keep it minimal.** One primary action per view. Secondary detail goes
+   behind a disclosure. If removing something loses nothing, remove it.
+9. **Help recovery from errors.** Say what happened in plain words, what the
+   student can do, and offer a retry. Never show stack traces, env variable
+   names or status codes.
+10. **Offer help in place.** Empty states explain what the page is for and what
+    to do first. Hints sit next to the thing they explain.
 
-### Navigation
-- Top nav: fixed, `64px` tall, background `rgba(247,246,243,0.92)`, `backdrop-filter: blur(12px)`
-- Nav links: `--font-body`, 14px, weight 500, `--color-text-secondary`
-- Active nav link: `--color-text-primary`, with a `2px` bottom border in `--color-accent`
-- Logo: `--font-display`, 18px, `--color-primary`
+## AI and agent output
 
-### Inputs / Search
-- Height: `40px`
-- Border: `1px solid var(--color-border)`
-- Focus border: `--color-primary`
-- Background: `--color-surface`
-- Font: `--font-body`, 14px
-- Prefix icon: `--color-text-muted`
+- Label generated content as generated, and show its sources.
+- Show an agent's steps as it works, with a stop control.
+- An agent proposes; the student approves before anything is saved, sent or
+  submitted on their behalf.
+- Keep a history of what an agent did, with undo where possible.
 
----
+## Avoid
 
-## Motion
-
-Keep it subtle. This is a productivity tool, not a portfolio site.
-
-```css
-/* Default transition for interactive elements */
-transition: all 150ms ease;
-
-/* Page section entrance — stagger children */
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-.animate-fade-up {
-  animation: fadeUp 300ms ease forwards;
-}
-```
-
-- Stagger delay between list items: `50ms` increments
-- No bounce, no spring, no dramatic slides
-- Skeleton loaders on all async content (no spinners)
-
----
-
-## Page-Specific Notes
-
-### Homepage / Dashboard
-- Hero: large `--font-display` headline (italic), muted subtitle in `--font-body`
-- Three feature cards below the fold in a 3-column grid
-- A "Recently Active" or "What to work on today" feed below
-
-### Interview Prep
-- Left sidebar: category list (Role type filter)
-- Main panel: question card with difficulty badge, role tag, and expand-to-answer
-- Progress tracker in top-right: simple horizontal bar, no gamification
-
-### Job Board
-- Table layout preferred over card grid — more data density
-- Columns: Role / Company / Location / Posted / Tags / Apply
-- Row hover: subtle `--color-surface-muted` background
-- Filters as a compact top bar, not a sidebar
-
-### GitHub Sweeper
-- Repo cards in a 2-column grid
-- Each card: repo name in `--font-mono`, AI summary in `--font-body`, skill tags, difficulty badge, and a "View on GitHub" link
-- Difficulty badge colours: `green` (beginner), `amber` (intermediate), `navy` (advanced)
-
----
-
-## What to Avoid
-
-- ❌ Purple, teal, or gradient backgrounds
-- ❌ Glassmorphism cards with heavy blur
-- ❌ Emoji in UI (only in copy if contextually appropriate)
-- ❌ Rounded-full buttons for primary actions
-- ❌ Dark mode (not in scope for MVP)
-- ❌ Animations longer than 400ms
-- ❌ Font sizes below 12px
-- ❌ More than 3 font weights on a single screen
-
----
-
-## Tailwind Config Mapping
-
-Add this to `tailwind.config.ts` to wire the design tokens:
-
-```ts
-theme: {
-  extend: {
-    colors: {
-      background: '#F7F6F3',
-      surface: '#FFFFFF',
-      'surface-muted': '#EFEFEC',
-      primary: '#002147',
-      'primary-light': '#1A3A6B',
-      accent: '#C8102E',
-      border: '#E4E3DF',
-      'border-strong': '#C9C8C4',
-    },
-    fontFamily: {
-      display: ['Instrument Serif', 'Georgia', 'serif'],
-      sans: ['DM Sans', 'sans-serif'],
-      mono: ['DM Mono', 'monospace'],
-    },
-  }
-}
-```
-
----
-
-*Last updated: May 2026. Maintained by project owner.*
+- Hex values, inline colour styles, or new one-off badge styles
+- Radii above 8px, heavy shadows, gradients, glass effects
+- Emoji as interface elements
+- Spinners where a skeleton would show the shape of what is coming
+- Text below 12px, or grey text lighter than `ink-muted`

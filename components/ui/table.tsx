@@ -70,7 +70,7 @@ export const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "h-10 px-3 text-left align-middle font-mono text-[11px] font-medium uppercase tracking-wider text-ink-muted",
+      "h-10 px-3 text-left align-middle font-mono text-xs font-medium uppercase tracking-wider text-ink-muted",
       className,
     )}
     {...props}

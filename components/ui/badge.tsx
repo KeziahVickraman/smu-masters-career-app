@@ -33,7 +33,7 @@ export function Badge({
 }: BadgeProps) {
   return (
     <span
-      className={`inline-flex items-center rounded-sm border px-2 py-[3px] font-mono text-[11px] font-medium uppercase tracking-wider ${toneClass[tone]} ${className}`}
+      className={`inline-flex items-center rounded-sm border px-2 py-[3px] font-mono text-xs font-medium uppercase tracking-wider ${toneClass[tone]} ${className}`}
     >
       {children}
     </span>
