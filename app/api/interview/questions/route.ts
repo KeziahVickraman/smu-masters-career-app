@@ -1,13 +1,18 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import type { TIHTopic } from "@/app/api/sources/tech-interview-handbook/route";
+import {
+  selectBankQuestions,
+  type QuestionOrigin,
+} from "@/lib/question-sources";
 
 // ── Exported types (imported by the page) ───────────────────────────────────
 export type QuestionCategory = "Behavioural" | "Technical" | "Case" | "Culture";
 export type QuestionDifficulty = "Easy" | "Medium" | "Hard";
 
 // Where a question came from. Generated = produced by Claude for this profile.
-export type QuestionOrigin = "Generated" | "Tech Interview Handbook";
+// The full list of origins lives in the source registry (lib/question-sources.ts).
+export type { QuestionOrigin };
 
 export interface InterviewQuestion {
   id: string;
@@ -18,6 +23,10 @@ export interface InterviewQuestion {
   repo_reference?: string;
   origin?: QuestionOrigin;
   source_url?: string;
+  // Short label for where the question came from, e.g. a bank topic or contact name.
+  source_label?: string;
+  follow_up_questions?: string[];
+  singapore_context?: string;
 }
 
 // Keep exported for JSON export consumers
@@ -58,6 +67,16 @@ interface RequestProfile {
   years_experience: number;
   skills_self_reported?: Record<string, string[]>;
   target_companies?: string[];
+  focus_areas?: string[];
+}
+
+// A question carried on a saved contact brief ("questions this person may ask").
+export interface ContactQuestionInput {
+  question: string;
+  category?: string;
+  difficulty?: string;
+  answer_framework?: string;
+  contact_name: string;
 }
 
 interface QuestionsRequest {
@@ -68,7 +87,11 @@ interface QuestionsRequest {
   // Ingested Tech Interview Handbook content (cached client-side in localStorage).
   // Sent only when "tih" is among `sources`.
   tihContent?: TIHTopic[];
+  // Likely questions from saved contact briefs. Used only when "contacts" is active.
+  contactQuestions?: ContactQuestionInput[];
 }
+
+const MAX_CONTACT_QUESTIONS = 6;
 
 // ── TIH merge helpers ────────────────────────────────────────────────────────
 // Flatten a question to a comparable word set for cheap semantic-similarity dedup.
@@ -116,6 +139,13 @@ interface ScoredTihQuestion {
   source_url: string;
   score: number;
   words: Set<string>;
+}
+
+// Short stable hash (djb2) for ids of sourced questions.
+function textHash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
 }
 
 const VALID_CATS = new Set(["Behavioural", "Technical", "Case", "Culture"]);
@@ -224,7 +254,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const { profile, savedRepos = [], sources = [], tihContent = [] } = body;
+  const {
+    profile,
+    savedRepos = [],
+    sources = [],
+    tihContent = [],
+    contactQuestions = [],
+  } = body;
 
   if (!profile?.target_role?.trim()) {
     return NextResponse.json(
@@ -238,6 +274,57 @@ export async function POST(req: NextRequest) {
   const tihCandidates = tihActive
     ? selectTihQuestions(tihContent, profile)
     : [];
+
+  // ── Supplementary questions from every non-generated source ────────────────
+  // Built up front, then deduped against the generated set and appended to the
+  // same stream once Claude finishes. Order = priority when near-duplicates clash.
+  type Supplementary = Omit<InterviewQuestion, "id">;
+  const supplementary: Supplementary[] = [];
+
+  if (sources.includes("contacts")) {
+    for (const cq of contactQuestions.slice(0, MAX_CONTACT_QUESTIONS)) {
+      if (!cq.question?.trim()) continue;
+      supplementary.push({
+        question: cq.question.trim(),
+        category: VALID_CATS.has(cq.category ?? "")
+          ? (cq.category as QuestionCategory)
+          : "Behavioural",
+        difficulty: VALID_DIFFS.has(cq.difficulty ?? "")
+          ? (cq.difficulty as QuestionDifficulty)
+          : "Medium",
+        answer_framework:
+          cq.answer_framework?.trim() || "Use a structured, example-led approach.",
+        origin: "Contact Brief",
+        source_label: cq.contact_name,
+      });
+    }
+  }
+
+  for (const bq of selectBankQuestions(sources, {
+    programme: profile.programme,
+    target_role: profile.target_role,
+    target_industry: profile.target_industry,
+    focus_areas: profile.focus_areas,
+  })) {
+    supplementary.push({
+      question: bq.question,
+      category: VALID_CATS.has(bq.category)
+        ? (bq.category as QuestionCategory)
+        : "Technical",
+      difficulty: VALID_DIFFS.has(bq.difficulty)
+        ? (bq.difficulty as QuestionDifficulty)
+        : "Medium",
+      answer_framework: bq.answer_framework,
+      origin: bq.origin,
+      source_label: bq.topic,
+      follow_up_questions: bq.follow_up_questions,
+      singapore_context: bq.singapore_context,
+    });
+  }
+
+  for (const tq of tihCandidates) {
+    supplementary.push({ ...tq, origin: "Tech Interview Handbook" });
+  }
 
   // Saved repos only contribute when explicitly enabled (default on when unset).
   const reposActive =
@@ -262,6 +349,7 @@ export async function POST(req: NextRequest) {
   const profileContext = `
 User Profile:
 - Programme: ${profile.programme.replace(/_/g, " ")}
+- Focus areas: ${profile.focus_areas?.length ? profile.focus_areas.join(", ") : "not specified"}
 - Year: ${profile.programme_year ?? "not specified"}
 - Current role: ${profile.current_role}
 - Target role: ${profile.target_role}
@@ -307,6 +395,8 @@ Category breakdown (must hit these targets exactly):
 - Culture: 4 questions
 
 Difficulty spread per category: mix Easy, Medium, and Hard.
+
+Where the profile lists focus areas, weight the Technical and Case questions towards them — they are the directions within the programme this student has chosen.
 
 Answer framework guidelines:
 - Behavioural: STAR format — Situation, Task, Action, Result. Give 2-3 sentences of specific guidance on what to highlight given their background.
@@ -355,23 +445,19 @@ Generate the 20 personalised interview questions now. Return the JSON array only
       });
 
       anthropicStream.once("finalMessage", () => {
-        if (tihCandidates.length > 0) {
-          // Dedupe TIH questions against the generated set by similarity.
-          const generated = extractQuestionStrings(generatedText);
-          let idx = 0;
-          for (const tq of tihCandidates) {
-            const words = wordSet(tq.question);
-            const isDup = generated.some((g) => jaccard(g.words, words) > 0.6);
-            if (isDup) continue;
-            idx++;
-            const obj = {
-              id: `tih${String(idx).padStart(2, "0")}`,
-              question: tq.question,
-              category: tq.category,
-              difficulty: tq.difficulty,
-              answer_framework: tq.answer_framework,
-              origin: "Tech Interview Handbook" as const,
-              source_url: tq.source_url,
+        if (supplementary.length > 0) {
+          // Dedupe sourced questions against the generated set — and against
+          // each other — by similarity.
+          const seen = extractQuestionStrings(generatedText).map((g) => g.words);
+          for (const sq of supplementary) {
+            const words = wordSet(sq.question);
+            if (seen.some((s) => jaccard(s, words) > 0.6)) continue;
+            seen.push(words);
+            // Id derived from the text, so a "practised" mark survives toggling
+            // other sources on and off.
+            const obj: InterviewQuestion = {
+              id: `src-${textHash(sq.question)}`,
+              ...sq,
             };
             // Leading comma keeps objects separated; the client parser is
             // brace-based and ignores commas / array structure.

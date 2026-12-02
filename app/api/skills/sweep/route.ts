@@ -48,6 +48,7 @@ interface SweepRequest {
   target_industry?: string;
   programme?: string;
   skills_self_reported?: Record<string, string[]>;
+  focus_areas?: string[];
 }
 
 // ── GitHub: Source A — topic aggregation ─────────────────────────────────────────
@@ -263,6 +264,7 @@ export async function POST(req: NextRequest) {
     target_industry = "",
     programme = "",
     skills_self_reported = {},
+    focus_areas = [],
   } = body;
 
   const hasToken = !!(githubToken && githubToken !== "your_github_token_here");
@@ -296,6 +298,7 @@ export async function POST(req: NextRequest) {
     `Target role: ${target_role || "(unspecified)"}`,
     `Target industry: ${target_industry || "(unspecified)"}`,
     `Programme: ${programme || "(unspecified)"}`,
+    `Focus areas chosen by the user: ${focus_areas.length > 0 ? focus_areas.join(", ") : "(none)"} — where relevant, judge must-have and gap skills against these directions.`,
     "",
     `GitHub topic frequencies (aggregated across ${github.repoCount} top repositories matching this role):`,
     freqLines(github.topicFreq),

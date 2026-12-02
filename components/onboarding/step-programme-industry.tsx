@@ -9,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { focusAreasFor, MAX_FOCUS_AREAS } from "@/lib/focus-areas";
 import {
   INDUSTRIES,
   PROGRAMMES,
@@ -23,6 +24,7 @@ export type Step1Value = {
   programme_year?: ProgrammeYear;
   current_industry?: Industry;
   target_industry?: Industry;
+  focus_areas?: string[];
 };
 
 export type Step1Errors = Partial<Record<keyof Step1Value, string>>;
@@ -38,6 +40,19 @@ export function StepProgrammeIndustry({
   errors,
   onChange,
 }: StepProgrammeIndustryProps) {
+  const areas = focusAreasFor(value.programme);
+  const picked = value.focus_areas ?? [];
+  const atMax = picked.length >= MAX_FOCUS_AREAS;
+
+  function toggleArea(label: string) {
+    const next = picked.includes(label)
+      ? picked.filter((l) => l !== label)
+      : atMax
+        ? picked
+        : [...picked, label];
+    onChange({ ...value, focus_areas: next });
+  }
+
   return (
     <Card interactive={false} className="animate-fade-up">
       <h2 className="font-display text-[2rem] italic text-primary">
@@ -53,7 +68,13 @@ export function StepProgrammeIndustry({
           <Select
             value={value.programme}
             onValueChange={(programme) =>
-              onChange({ ...value, programme: programme as Programme })
+              // Focus areas belong to a programme — switching programme clears them.
+              onChange({
+                ...value,
+                programme: programme as Programme,
+                focus_areas:
+                  programme === value.programme ? value.focus_areas : [],
+              })
             }
           >
             <SelectTrigger id="programme" aria-invalid={!!errors.programme}>
@@ -154,7 +175,37 @@ export function StepProgrammeIndustry({
         </div>
       </div>
 
-      {/* Intentionally no extra fields beyond schema.json */}
+      {areas.length > 0 && (
+        <div className="mt-8 border-t border-border pt-6">
+          <Label>Focus areas (optional, up to {MAX_FOCUS_AREAS})</Label>
+          <p className="mt-1 text-[0.8125rem] text-ink-muted">
+            Common directions for {value.programme!.replace(/_/g, " ")}. Your
+            picks suggest target roles and skills in the next steps, and sharpen
+            repo search, skills analysis and interview questions.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {areas.map((area) => {
+              const on = picked.includes(area.label);
+              return (
+                <button
+                  key={area.label}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={!on && atMax}
+                  onClick={() => toggleArea(area.label)}
+                  className={`border px-3 py-1.5 text-[0.8125rem] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                    on
+                      ? "border-primary bg-primary text-white"
+                      : "border-border bg-surface text-ink-secondary hover:border-border-strong hover:text-ink"
+                  }`}
+                >
+                  {area.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

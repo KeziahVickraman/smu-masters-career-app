@@ -1,5 +1,5 @@
 export type AppFeature = {
-  slug: "interview-prep" | "job-board" | "github";
+  slug: "interview-prep" | "job-board" | "github" | "contacts";
   title: string;
   subtitle: string;
   description: string;
@@ -31,6 +31,14 @@ export const APP_FEATURES: AppFeature[] = [
     subtitle: "Singapore-focused listings",
     description:
       "Live Singapore listings matched to your target role and industry, with a built-in application tracker.",
+    status: "Live",
+  },
+  {
+    slug: "contacts",
+    title: "Contacts",
+    subtitle: "Know who you are writing to",
+    description:
+      "Look up an interviewer, alumnus or hiring manager by name and company. Get a brief, likely questions, and outreach and follow-up notes tied to your focus areas.",
     status: "Live",
   },
 ];

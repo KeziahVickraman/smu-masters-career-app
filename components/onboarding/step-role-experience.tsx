@@ -30,12 +30,15 @@ type StepRoleExperienceProps = {
   value: Step2Value;
   errors: Step2Errors;
   onChange: (next: Step2Value) => void;
+  /** Roles suggested by the programme's focus areas (step 1) */
+  suggestedRoles?: string[];
 };
 
 export function StepRoleExperience({
   value,
   errors,
   onChange,
+  suggestedRoles = [],
 }: StepRoleExperienceProps) {
   // Target companies are optional, but schema caps them at 5.
   const canAddCompany = value.target_companies.length < 5;
@@ -76,6 +79,31 @@ export function StepRoleExperience({
           {errors.target_role ? (
             <p className="text-xs text-accent">{errors.target_role}</p>
           ) : null}
+          {suggestedRoles.length > 0 && (
+            <div className="pt-1">
+              <p className="text-xs text-ink-muted">Suggested for your focus areas:</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {suggestedRoles.map((role) => {
+                  const on = value.target_role?.trim() === role;
+                  return (
+                    <button
+                      key={role}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => onChange({ ...value, target_role: role })}
+                      className={`border px-2 py-1 font-mono text-[11px] transition-colors duration-150 ${
+                        on
+                          ? "border-primary bg-primary text-white"
+                          : "border-border bg-surface text-ink-secondary hover:border-border-strong hover:text-ink"
+                      }`}
+                    >
+                      {role}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">

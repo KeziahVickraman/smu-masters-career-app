@@ -77,12 +77,19 @@ assertEnumArray(soft);
 export const SKILLS_SOFT_SKILLS = soft;
 export type SkillSoftSkills = (typeof SKILLS_SOFT_SKILLS)[number];
 
+const biz = skills.business_and_domain.items.enum;
+assertEnumArray(biz);
+export const SKILLS_BUSINESS_AND_DOMAIN = biz;
+export type SkillBusinessAndDomain = (typeof SKILLS_BUSINESS_AND_DOMAIN)[number];
+
 export type SkillsSelfReported = {
   data_and_analytics: SkillDataAndAnalytics[];
   ai_and_ml: SkillAiAndMl[];
   finance: SkillFinance[];
   technology: SkillTechnology[];
   soft_skills: SkillSoftSkills[];
+  // Optional: profiles saved before this group existed do not carry it.
+  business_and_domain?: SkillBusinessAndDomain[];
 };
 
 export type UserProfileUser = {
@@ -96,6 +103,8 @@ export type UserProfileUser = {
   skills_self_reported: SkillsSelfReported;
   interview_stage: InterviewStage;
   target_companies?: string[];
+  // Labels picked from the programme's suggested focus areas (lib/focus-areas.ts).
+  focus_areas?: string[];
 };
 
 export type UserProfileMetadata = {

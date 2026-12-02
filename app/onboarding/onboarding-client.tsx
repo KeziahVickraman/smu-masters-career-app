@@ -37,6 +37,11 @@ import {
 } from "@/lib/schema";
 import { validateUserProfile } from "@/lib/validate-profile";
 import {
+  focusAreasFor,
+  suggestedRoles as rolesForFocusAreas,
+  suggestedSkills as skillsForFocusAreas,
+} from "@/lib/focus-areas";
+import {
   generateId,
   MAX_PROFILES,
   readActiveProfileId,
@@ -60,6 +65,7 @@ function emptySkills(): SkillsSelfReported {
     finance: [],
     technology: [],
     soft_skills: [],
+    business_and_domain: [],
   };
 }
 
@@ -71,6 +77,7 @@ function step1FromProfile(p: UserProfile): Step1Value {
     programme_year: p.user.programme_year,
     current_industry: p.user.current_industry,
     target_industry: p.user.target_industry,
+    focus_areas: p.user.focus_areas ?? [],
   };
 }
 
@@ -91,6 +98,7 @@ function step3FromProfile(p: UserProfile): Step3Value {
     finance: p.user.skills_self_reported?.finance ?? [],
     technology: p.user.skills_self_reported?.technology ?? [],
     soft_skills: p.user.skills_self_reported?.soft_skills ?? [],
+    business_and_domain: p.user.skills_self_reported?.business_and_domain ?? [],
   };
 }
 
@@ -150,6 +158,16 @@ export function OnboardingClient({ editId }: OnboardingClientProps) {
     if (role) return role;
     return "";
   }, [step2.target_role, step1.target_industry]);
+
+  // Suggestions derived from the programme's focus areas picked in step 1
+  const roleSuggestions = useMemo(
+    () => rolesForFocusAreas(step1.programme, step1.focus_areas ?? []),
+    [step1.programme, step1.focus_areas],
+  );
+  const skillSuggestions = useMemo(
+    () => skillsForFocusAreas(step1.programme, step1.focus_areas ?? []),
+    [step1.programme, step1.focus_areas],
+  );
 
   const title = useMemo(() => {
     if (step === 1) return "Programme & Industry";
@@ -230,6 +248,10 @@ export function OnboardingClient({ editId }: OnboardingClientProps) {
       .filter((c) => c.length > 0)
       .slice(0, 5);
 
+    // Keep only labels that still exist for the chosen programme.
+    const validAreas = new Set(focusAreasFor(step1.programme).map((a) => a.label));
+    const focusAreas = (step1.focus_areas ?? []).filter((l) => validAreas.has(l));
+
     return {
       user: {
         programme: step1.programme!,
@@ -241,6 +263,7 @@ export function OnboardingClient({ editId }: OnboardingClientProps) {
         years_experience: step2.years_experience!,
         interview_stage: step2.interview_stage!,
         target_companies: cleanedCompanies.length > 0 ? cleanedCompanies : undefined,
+        focus_areas: focusAreas.length > 0 ? focusAreas : undefined,
         skills_self_reported: step3,
       },
       assessment_mode: DEFAULT_ASSESSMENT_MODE,
@@ -376,10 +399,20 @@ export function OnboardingClient({ editId }: OnboardingClientProps) {
             <StepProgrammeIndustry value={step1} errors={errors1} onChange={setStep1} />
           )}
           {step === 2 && (
-            <StepRoleExperience value={step2} errors={errors2} onChange={setStep2} />
+            <StepRoleExperience
+              value={step2}
+              errors={errors2}
+              onChange={setStep2}
+              suggestedRoles={roleSuggestions}
+            />
           )}
           {step === 3 && (
-            <StepSkills value={step3} errors={errors3} onChange={setStep3} />
+            <StepSkills
+              value={step3}
+              errors={errors3}
+              onChange={setStep3}
+              suggested={skillSuggestions}
+            />
           )}
           {step === 4 && (
             <StepLabel

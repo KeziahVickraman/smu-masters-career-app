@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { focusKeywords as keywordsForFocusAreas } from "@/lib/focus-areas";
 
 // ─── Programme → keyword map ────────────────────────────────────────────────
 const PROGRAMME_KEYWORDS: Record<string, string[]> = {
@@ -114,12 +115,17 @@ function buildFocusedQueries(
   programme: string,
   targetRole: string,
   skills: string[],
+  focusKeywords: string[] = [],
 ): string[] {
   const queries: string[] = [];
 
   // Query 1 — target role (≤3 words)
   const roleTerms = cleanTerms(targetRole).slice(0, 3);
   if (roleTerms.length) queries.push(roleTerms.join(" "));
+
+  // Query 1b — the leading keyword of the user's first focus area (≤3 words)
+  const focusTerms = cleanTerms(focusKeywords[0] ?? "").slice(0, 3);
+  if (focusTerms.length) queries.push(focusTerms.join(" "));
 
   // Query 2 — top 2 skill words (≤2 words)
   const skillTerms = cleanTerms(skills.join(" ")).slice(0, 2);
@@ -219,6 +225,7 @@ export async function POST(req: NextRequest) {
     targetRole?: string;
     skills?: string[];
     keywords?: string;
+    focusAreas?: string[];
   };
 
   try {
@@ -227,7 +234,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ repos: [], error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const { programme = "", targetRole = "", skills = [], keywords = "" } = body;
+  const {
+    programme = "",
+    targetRole = "",
+    skills = [],
+    keywords = "",
+    focusAreas = [],
+  } = body;
 
   // A user-typed keyword search becomes the single focused query (≤3 words);
   // otherwise derive 2-3 focused queries from the profile.
@@ -237,7 +250,12 @@ export async function POST(req: NextRequest) {
     const kw = cleanTerms(trimmedKeywords).slice(0, 3).join(" ");
     baseQueries = kw ? [kw] : [];
   } else {
-    baseQueries = buildFocusedQueries(programme, targetRole, skills);
+    baseQueries = buildFocusedQueries(
+      programme,
+      targetRole,
+      skills,
+      keywordsForFocusAreas(programme, focusAreas),
+    );
   }
 
   // Nothing to search — no profile and no keywords typed yet

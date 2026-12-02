@@ -546,6 +546,7 @@ export default function GitHubResourceSweeperPage() {
           targetRole: user?.target_role ?? "",
           skills,
           keywords,
+          focusAreas: user?.focus_areas ?? [],
         }),
       });
       const data = (await res.json()) as {

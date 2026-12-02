@@ -171,6 +171,12 @@ function ProfileCard({
           <span className="text-ink-muted">Target industry: </span>
           {user.target_industry}
         </p>
+        {user.focus_areas && user.focus_areas.length > 0 && (
+          <p>
+            <span className="text-ink-muted">Focus areas: </span>
+            {user.focus_areas.join(", ")}
+          </p>
+        )}
         {user.interview_stage && (
           <p>
             <span className="text-ink-muted">Stage: </span>

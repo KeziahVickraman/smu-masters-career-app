@@ -16,6 +16,15 @@ import type {
 import type { TIHIngestResponse } from "@/app/api/sources/tech-interview-handbook/route";
 import { useProfiles } from "@/contexts/profile-context";
 import type { UserProfile } from "@/lib/schema";
+import {
+  bankSize,
+  DEFAULT_ACTIVE_SOURCES,
+  isKnownOrigin,
+  QUESTION_SOURCES,
+  sourceForOrigin,
+  type SourceId,
+} from "@/lib/question-sources";
+import { readContacts, type ContactBrief } from "@/lib/contacts";
 
 // ── localStorage keys ─────────────────────────────────────────────────────────
 const KEY_SAVED_REPOS = "smu_saved_repos";    // legacy curated repos (read-only; sweeper page removed)
@@ -25,7 +34,7 @@ const KEY_PROGRESS = "smu_interview_progress";
 const KEY_SOURCE_TIH = "smu_source_tih";      // ingested Tech Interview Handbook content
 
 // ── Content sources ─────────────────────────────────────────────────────────
-type SourceId = "profile" | "saved_repos" | "tih";
+// Source ids, labels and badges come from the registry in lib/question-sources.ts.
 const TIH_STALE_MS = 7 * 24 * 60 * 60 * 1000; // re-fetch TIH if cache older than 7 days
 
 // ── Client-side validation sets ───────────────────────────────────────────────
@@ -148,10 +157,23 @@ function isTihStale(cache: TIHIngestResponse | null): boolean {
 function sourcesSignature(
   sources: Set<SourceId>,
   tih: TIHIngestResponse | null,
+  contacts: ContactBrief[],
 ): string {
   const base = [...sources].sort().join(",");
   const tihPart = sources.has("tih") && tih ? tih.fetched_at : "";
-  return `${base}|${tihPart}`;
+  const contactPart = sources.has("contacts")
+    ? contacts.map((c) => `${c.id}@${c.updated_at}`).sort().join(",")
+    : "";
+  return `${base}|${tihPart}|${contactPart}`;
+}
+
+// Saved contact briefs whose "questions they may ask" feed this profile's set.
+function contactsForProfile(pid: string | null): ContactBrief[] {
+  return readContacts().filter(
+    (c) =>
+      c.likely_questions.length > 0 &&
+      (c.profile_id === null || c.profile_id === pid),
+  );
 }
 
 function readProgress(): Set<string> {
@@ -234,13 +256,19 @@ function normalizeQuestion(
         ? String(q.answer_framework).trim()
         : "Use a structured approach to answer clearly and concisely.",
     ...(q.repo_reference ? { repo_reference: String(q.repo_reference) } : {}),
-    // Default to "Generated"; TIH-appended objects carry origin + source_url.
-    origin:
-      q.origin === "Tech Interview Handbook"
-        ? "Tech Interview Handbook"
-        : "Generated",
+    // Default to "Generated"; sourced questions carry their origin and extras.
+    origin: isKnownOrigin(q.origin) ? q.origin : "Generated",
     ...(typeof q.source_url === "string" && q.source_url
       ? { source_url: String(q.source_url) }
+      : {}),
+    ...(typeof q.source_label === "string" && q.source_label
+      ? { source_label: String(q.source_label) }
+      : {}),
+    ...(Array.isArray(q.follow_up_questions) && q.follow_up_questions.length > 0
+      ? { follow_up_questions: q.follow_up_questions.map(String) }
+      : {}),
+    ...(typeof q.singapore_context === "string" && q.singapore_context
+      ? { singapore_context: String(q.singapore_context) }
       : {}),
   };
 }
@@ -364,16 +392,30 @@ function ToggleSwitch({
   );
 }
 
-// ── Source badge — shown on any question sourced from Tech Interview Handbook ──
-function SourceBadge({ url }: { url?: string }) {
-  const badge = <Badge tone="muted">TIH ↗</Badge>;
-  if (!url) return badge;
+// ── Source badge — shown on any question that was not generated ───────────────
+function SourceBadge({ question }: { question: InterviewQuestion }) {
+  const def = sourceForOrigin(question.origin);
+  if (!def?.badge) return null;
+  const title = question.source_label
+    ? `${def.title} — ${question.source_label}`
+    : def.title;
+  const url = question.source_url;
+  const badge = (
+    <Badge tone={def.badgeTone ?? "muted"}>
+      {def.badge}
+      {question.origin === "Contact Brief" && question.source_label
+        ? ` · ${question.source_label}`
+        : ""}
+      {url ? " ↗" : ""}
+    </Badge>
+  );
+  if (!url) return <span title={title}>{badge}</span>;
   return (
     <a
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      title="Sourced from the Tech Interview Handbook — view original page"
+      title={`${title} — view original page`}
       className="transition-opacity duration-150 hover:opacity-80"
     >
       {badge}
@@ -428,9 +470,7 @@ function QuestionCard({
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={CATEGORY_TONE[question.category]}>{question.category}</Badge>
           <Badge tone={DIFFICULTY_TONE[question.difficulty]}>{question.difficulty}</Badge>
-          {question.origin === "Tech Interview Handbook" && (
-            <SourceBadge url={question.source_url} />
-          )}
+          <SourceBadge question={question} />
         </div>
         <button
           type="button"
@@ -508,6 +548,30 @@ function QuestionCard({
               <p className="text-[0.9375rem] leading-6 text-ink-secondary">
                 {question.answer_framework}
               </p>
+
+              {question.follow_up_questions && question.follow_up_questions.length > 0 && (
+                <div className="mt-4 border-t border-border pt-3">
+                  <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-ink-muted">
+                    Likely follow-ups
+                  </p>
+                  <ul className="space-y-1 text-[0.875rem] leading-6 text-ink-secondary">
+                    {question.follow_up_questions.map((f, i) => (
+                      <li key={i}>{f}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {question.singapore_context && (
+                <div className="mt-4 border-t border-border pt-3">
+                  <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-ink-muted">
+                    Singapore context
+                  </p>
+                  <p className="text-[0.875rem] leading-6 text-ink-secondary">
+                    {question.singapore_context}
+                  </p>
+                </div>
+              )}
 
               {question.repo_reference && (
                 <div className="mt-4 border-t border-border pt-3">
@@ -1010,8 +1074,9 @@ export default function InterviewPrepPage() {
 
   // ── Content sources ───────────────────────────────────────────────────────
   const [activeSources, setActiveSources] = useState<Set<SourceId>>(
-    () => new Set<SourceId>(["profile", "saved_repos", "tih"]),
+    () => new Set<SourceId>(DEFAULT_ACTIVE_SOURCES),
   );
+  const [contactBriefs, setContactBriefs] = useState<ContactBrief[]>([]);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [tihCache, setTihCache] = useState<TIHIngestResponse | null>(null);
   const [tihFetching, setTihFetching] = useState(false);
@@ -1047,11 +1112,13 @@ export default function InterviewPrepPage() {
     const srcs = activeSourcesRef.current;
     const tih = tihCacheRef.current;
     const tihActive = srcs.has("tih") && !!tih;
+    const contacts = contactsForProfile(pid);
+    setContactBriefs(contacts);
 
     // Cache hit: skip API call if profile (id + timestamp) + repos + sources unchanged
     const updatedAt = p.metadata?.updated_at ?? "";
     const repoSig = repoSignature(repos);
-    const srcSig = sourcesSignature(srcs, tih);
+    const srcSig = sourcesSignature(srcs, tih, contacts);
     const cache = readQuestionsCache();
     if (
       cache &&
@@ -1086,10 +1153,19 @@ export default function InterviewPrepPage() {
             years_experience: p.user.years_experience ?? 0,
             skills_self_reported: p.user.skills_self_reported,
             target_companies: p.user.target_companies,
+            focus_areas: p.user.focus_areas,
           },
           savedRepos: repos,
           sources: [...srcs],
           tihContent: tihActive ? tih!.content : [],
+          contactQuestions: srcs.has("contacts")
+            ? contacts.flatMap((c) =>
+                c.likely_questions.map((q) => ({
+                  ...q,
+                  contact_name: c.person.name,
+                })),
+              )
+            : [],
         }),
       });
     } catch (err) {
@@ -1321,13 +1397,18 @@ export default function InterviewPrepPage() {
   const practisedCount = practised.size;
 
   // ── Per-source question contribution (for the Content Sources panel) ───────
-  const tihCount = fullQuestions.filter(
-    (q) => q.origin === "Tech Interview Handbook",
-  ).length;
+  const countByOrigin = (origin: string) =>
+    fullQuestions.filter((q) => q.origin === origin).length;
+  const sourcedDefs = QUESTION_SOURCES.filter((s) => s.origin && s.badge);
+  const sourcedCount = sourcedDefs.reduce(
+    (n, s) => n + countByOrigin(s.origin!),
+    0,
+  );
   const repoCount = fullQuestions.filter(
-    (q) => q.origin !== "Tech Interview Handbook" && q.repo_reference,
+    (q) => (q.origin ?? "Generated") === "Generated" && q.repo_reference,
   ).length;
-  const generatedCount = fullQuestions.length - tihCount - repoCount;
+  const generatedCount = fullQuestions.length - sourcedCount - repoCount;
+  const bankDefs = QUESTION_SOURCES.filter((s) => s.kind === "bank");
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -1481,12 +1562,75 @@ export default function InterviewPrepPage() {
                         label="Toggle Tech Interview Handbook source"
                       />
                     </li>
+
+                    {/* Bundled question banks — rendered from the source registry */}
+                    {bankDefs.map((def) => {
+                      const on = activeSources.has(def.id);
+                      const matched = countByOrigin(def.origin!);
+                      return (
+                        <li key={def.id} className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-2 text-sm font-medium text-ink">
+                              {def.title}
+                              <Badge tone={def.badgeTone ?? "muted"}>{def.badge}</Badge>
+                            </p>
+                            <p className="text-[0.8125rem] text-ink-muted">
+                              {def.description} {bankSize(def.id)} questions
+                              {on && isDone
+                                ? matched > 0
+                                  ? ` · ${matched} match your profile.`
+                                  : " · none match this profile’s programme, role or industry."
+                                : "."}
+                            </p>
+                          </div>
+                          <ToggleSwitch
+                            on={on}
+                            onToggle={() => toggleSource(def.id)}
+                            label={`Toggle ${def.title} source`}
+                          />
+                        </li>
+                      );
+                    })}
+
+                    {/* Contact briefs */}
+                    <li className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-2 text-sm font-medium text-ink">
+                          Contact briefs
+                          <Badge tone="accent">Contact</Badge>
+                        </p>
+                        <p className="text-[0.8125rem] text-ink-muted">
+                          {contactBriefs.length > 0
+                            ? `Questions ${contactBriefs
+                                .map((c) => c.person.name)
+                                .slice(0, 3)
+                                .join(", ")}${contactBriefs.length > 3 ? " and others" : ""} may ask.`
+                            : "No briefs for an interviewer or hiring manager yet."}{" "}
+                          <Link
+                            href="/contacts"
+                            className="font-medium text-primary transition-colors hover:text-primary-light"
+                          >
+                            {contactBriefs.length > 0 ? "Manage" : "Add one"}
+                          </Link>
+                        </p>
+                      </div>
+                      <ToggleSwitch
+                        on={activeSources.has("contacts")}
+                        onToggle={() => toggleSource("contacts")}
+                        label="Toggle contact briefs source"
+                      />
+                    </li>
                   </ul>
 
                   {/* Per-source contribution */}
                   {(isDone || isStreaming) && fullQuestions.length > 0 && (
                     <p className="mt-4 border-t border-border pt-3 font-mono text-[11px] text-ink-muted">
-                      {tihCount} from TIH · {generatedCount} generated · {repoCount} from saved repos
+                      {generatedCount} generated · {repoCount} from saved repos
+                      {sourcedDefs
+                        .map((s) => ({ s, n: countByOrigin(s.origin!) }))
+                        .filter(({ n }) => n > 0)
+                        .map(({ s, n }) => ` · ${n} ${s.badge}`)
+                        .join("")}
                     </p>
                   )}
                 </div>

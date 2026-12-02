@@ -121,6 +121,13 @@
                 "type": "string",
                 "enum": ["Stakeholder Management", "Project Management", "Agile / Scrum", "Data Storytelling", "Executive Communication", "Client Facing", "Team Leadership", "Research"]
               }
+            },
+            "business_and_domain": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["Market Research", "Digital Marketing", "Brand Strategy", "Customer Analytics", "Strategy & Business Planning", "Operations", "Econometrics", "Policy Analysis", "Legal Research", "Contract Drafting", "Regulatory Compliance", "Talent Acquisition", "People Analytics", "Organisational Development", "Change Management"]
+              }
             }
           }
         },
@@ -135,6 +142,13 @@
           "maxItems": 5,
           "description": "Up to 5 companies the user is targeting",
           "examples": [["GIC", "Temasek", "DBS", "McKinsey", "Google"]]
+        },
+        "focus_areas": {
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 6,
+          "description": "Focus areas the user picked from their programme's suggestions (see lib/focus-areas.ts)",
+          "examples": [["LLM applications", "AI product management"]]
         }
       }
     },

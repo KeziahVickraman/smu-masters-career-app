@@ -165,6 +165,7 @@ export function SkillsSweeper({
           target_industry: user.target_industry ?? "",
           programme: user.programme ?? "",
           skills_self_reported: user.skills_self_reported ?? {},
+          focus_areas: user.focus_areas ?? [],
         }),
       });
 
